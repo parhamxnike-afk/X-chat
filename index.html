@@ -761,8 +761,38 @@ $("logout").onclick=async()=>{
 
 };
 
-// راه‌اندازی اولیه
+ // راه‌اندازی اولیه - بدون ورود خودکار
 (async()=>{
+ try{
+  // حفظ نشست مخصوص بازیابی رمز
+  if(hasRecoveryMarker()){
+   const {data,error}=await db.auth.getSession();
+   if(error)throw error;
+
+   if(recoveryEventSeen && data.session){
+    showRecoveryForm();
+   }else{
+    showAuthScreen("authForm");
+    status("در حال تأیید لینک بازیابی... اگر لینک منقضی شده، دوباره درخواست بده.");
+   }
+   return;
+  }
+
+  // بستن نشست قبلی هنگام باز شدن سایت
+  await db.auth.signOut();
+
+  currentUser=null;
+  selectedUser=null;
+
+  showAuthScreen("authForm");
+  status("برای ورود، ایمیل و رمز عبورت را وارد کن.");
+
+ }catch(error){
+  console.error(error);
+  showAuthScreen("authForm");
+  status("خطا در راه‌اندازی: "+error.message);
+ }
+})();
 
  try{
 
