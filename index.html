@@ -19,7 +19,7 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 .auth{max-width:400px;margin:35px auto;padding:20px}
 .auth h2{text-align:center}
 .auth button{width:100%;margin-top:10px}
-#appArea,#resetArea,#forgotArea,#successArea{display:none}
+#appArea,#resetArea,#forgotArea,#successArea,#usernameTakenArea{display:none}
 .layout{display:grid;grid-template-columns:270px 1fr;min-height:540px}
 .sidebar{background:#14233a;padding:15px;border-left:1px solid #263954}
 .sidebar h3{font-size:15px}
@@ -49,6 +49,7 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 .success-card p{color:#a9bdd7;font-size:14px;line-height:2}
 .success-card button{width:100%;margin-top:20px;padding:15px;font-size:15px}
 .success-brand{color:#55aaff;font-size:22px;font-weight:bold;margin-bottom:25px}
+.username-error{color:#ff8585!important;font-size:13px;line-height:2;overflow-wrap:anywhere}
 @media(max-width:650px){
 .layout{grid-template-columns:1fr}
 .sidebar{border-left:0;border-bottom:1px solid #263954}
@@ -78,7 +79,7 @@ header{padding:13px}
 <section id="authArea" class="auth">
  <div id="authForm">
   <h2>به X Chat خوش آمدی</h2>
-  <input id="username" placeholder="نام کاربری (برای ثبت‌نام)">
+  <input id="username" placeholder="نام کاربری (برای ثبت‌نام)" maxlength="30">
   <input id="email" type="email" placeholder="ایمیل">
   <input id="password" type="password" placeholder="رمز عبور (حداقل ۶ کاراکتر)">
   <button id="signup">ثبت‌نام</button>
@@ -114,6 +115,19 @@ header{padding:13px}
   <p>ایمیل شما با موفقیت تأیید شد.<br>حساب کاربری شما آماده استفاده است.</p>
   <button id="enterChat">ورود به X Chat</button>
   <p style="font-size:11px;color:#7186a3;margin-top:20px">به پیام‌رسان X Chat خوش آمدید 💙</p>
+ </div>
+</section>
+
+<!-- صفحه نام کاربری تکراری -->
+<section id="usernameTakenArea">
+ <div class="success-card">
+  <div class="success-brand">✦ X CHAT</div>
+  <div class="success-icon" style="background:#49351b;color:#ffc76b">!</div>
+  <h2>نام کاربری قبلاً استفاده شده!</h2>
+  <p>این نام کاربری متعلق به حساب دیگری است.<br>لطفاً یک نام کاربری جدید انتخاب کن.</p>
+  <input id="newUsername" maxlength="30" placeholder="نام کاربری جدید">
+  <button id="saveUsername">ثبت نام کاربری جدید</button>
+  <p id="usernameError" class="username-error"></p>
  </div>
 </section>
 
@@ -154,6 +168,7 @@ let recoverySessionReady=false;
 let recoveryEventSeen=false;
 let recoveryProcessing=false;
 let confirmedUser=null;
+let pendingProfileUser=null;
 
 function status(s){
  $("status").textContent=s;
@@ -176,6 +191,7 @@ function showAuthScreen(screen="authForm"){
  $("authArea").style.display="block";
  $("appArea").style.display="none";
  $("successArea").style.display="none";
+ $("usernameTakenArea").style.display="none";
  $("authForm").style.display=screen==="authForm"?"block":"none";
  $("forgotArea").style.display=screen==="forgotArea"?"block":"none";
  $("resetArea").style.display=screen==="resetArea"?"block":"none";
@@ -185,6 +201,7 @@ function showAuthScreen(screen="authForm"){
 function showApp(){
  $("authArea").style.display="none";
  $("successArea").style.display="none";
+ $("usernameTakenArea").style.display="none";
  $("appArea").style.display="block";
  $("logout").style.display="block";
 }
@@ -193,9 +210,26 @@ function showSuccessScreen(user){
  confirmedUser=user;
  $("authArea").style.display="none";
  $("appArea").style.display="none";
+ $("usernameTakenArea").style.display="none";
  $("successArea").style.display="block";
  $("logout").style.display="none";
  history.replaceState({},document.title,location.pathname);
+}
+
+function showUsernameTakenScreen(user,username){
+ pendingProfileUser=user;
+ $("authArea").style.display="none";
+ $("appArea").style.display="none";
+ $("successArea").style.display="none";
+ $("usernameTakenArea").style.display="block";
+ $("logout").style.display="none";
+ $("newUsername").value=username||"";
+ $("usernameError").textContent="";
+ $("saveUsername").disabled=false;
+}
+
+function isUsernameTaken(error){
+ return error?.code==="USERNAME_TAKEN";
 }
 
 function showRecoveryForm(){
@@ -231,8 +265,12 @@ $("enterChat").onclick=async()=>{
   confirmedUser=null;
  }catch(error){
   console.error(error);
-  showAuthScreen("authForm");
-  status("خطا در ورود: "+error.message);
+  if(isUsernameTaken(error)){
+   showUsernameTakenScreen(confirmedUser,$("username").value.trim());
+  }else{
+   showAuthScreen("authForm");
+   status("خطا در ورود: "+error.message);
+  }
  }finally{
   $("enterChat").disabled=false;
   $("enterChat").textContent="ورود به X Chat";
@@ -397,15 +435,14 @@ async function enableNotifications(){
 
 $("notifyBtn").onclick=enableNotifications;
 
-/* اصلاح اصلی: جلوگیری از نام کاربری تکراری */
+/* بررسی و ساخت پروفایل */
 async function ensureProfile(user){
  const emailName=(user.email||"user").split("@")[0];
  const preferred=(user.user_metadata?.username||emailName)
   .trim()
   .replace(/\s+/g,"_")
-  .slice(0,30) || "user";
+  .slice(0,30)||"user";
 
- // اول بررسی می‌کنیم پروفایل قبلاً ساخته شده یا نه
  const {data:existing,error:checkError}=await db
   .from("profiles")
   .select("id")
@@ -413,48 +450,103 @@ async function ensureProfile(user){
   .maybeSingle();
 
  if(checkError)throw checkError;
-
- // اگر پروفایل وجود دارد، به آن دست نمی‌زنیم
  if(existing)return;
 
- // ابتدا نام انتخابی کاربر را امتحان می‌کنیم
- const firstAttempt=await db.from("profiles").insert({
+ const {error}=await db.from("profiles").insert({
   id:user.id,
   username:preferred
  });
 
- if(!firstAttempt.error)return;
+ if(error){
+  if(error.code==="23505"){
+   // بررسی می‌کنیم شاید پروفایل هم‌زمان ساخته شده باشد
+   const {data:created,error:recheckError}=await db
+    .from("profiles")
+    .select("id")
+    .eq("id",user.id)
+    .maybeSingle();
 
- // فقط در صورت تکراری بودن نام کاربری، نام جایگزین می‌سازیم
- if(firstAttempt.error.code!=="23505"){
-  throw firstAttempt.error;
+   if(recheckError)throw recheckError;
+   if(created)return;
+
+   const takenError=new Error("این نام کاربری قبلاً استفاده شده است.");
+   takenError.code="USERNAME_TAKEN";
+   throw takenError;
+  }
+  throw error;
  }
-
- const cleanId=user.id.replace(/-/g,"");
- const alternative=preferred.slice(0,17)+"_"+cleanId.slice(0,12);
-
- const secondAttempt=await db.from("profiles").insert({
-  id:user.id,
-  username:alternative
- });
-
- if(!secondAttempt.error)return;
-
- // راه‌حل نهایی با شناسه کامل کاربر
- if(secondAttempt.error.code!=="23505"){
-  throw secondAttempt.error;
- }
-
- const finalAttempt=await db.from("profiles").insert({
-  id:user.id,
-  username:"user_"+cleanId
- });
-
- if(finalAttempt.error)throw finalAttempt.error;
 }
+
+/* ذخیره نام کاربری جدید */
+$("saveUsername").onclick=async()=>{
+ const username=$("newUsername").value.trim().replace(/\s+/g,"_");
+
+ if(!pendingProfileUser){
+  $("usernameError").textContent="اطلاعات حساب پیدا نشد. دوباره وارد شو.";
+  return;
+ }
+
+ if(!username||username.length>30){
+  $("usernameError").textContent="نام کاربری باید بین ۱ تا ۳۰ کاراکتر باشد.";
+  return;
+ }
+
+ $("saveUsername").disabled=true;
+ $("usernameError").textContent="در حال ذخیره نام کاربری...";
+
+ try{
+  const user=pendingProfileUser;
+
+  const {data:existing,error:checkError}=await db
+   .from("profiles")
+   .select("id")
+   .eq("id",user.id)
+   .maybeSingle();
+
+  if(checkError)throw checkError;
+
+  let result;
+
+  if(existing){
+   result=await db.from("profiles")
+    .update({username})
+    .eq("id",user.id);
+  }else{
+   result=await db.from("profiles")
+    .insert({id:user.id,username});
+  }
+
+  if(result.error){
+   if(result.error.code==="23505"){
+    $("usernameError").textContent="این نام کاربری هم قبلاً استفاده شده! یکی دیگر انتخاب کن.";
+    return;
+   }
+   throw result.error;
+  }
+
+  $("usernameError").textContent="نام کاربری ذخیره شد. در حال ورود...";
+
+  const userToStart=pendingProfileUser;
+  pendingProfileUser=null;
+  await startApp(userToStart);
+
+ }catch(error){
+  console.error(error);
+
+  if(isUsernameTaken(error)){
+   $("usernameError").textContent="این نام کاربری قبلاً استفاده شده است. یکی دیگر انتخاب کن.";
+  }else{
+   $("usernameError").textContent="خطا در ذخیره: "+error.message;
+  }
+ }finally{
+  $("saveUsername").disabled=false;
+ }
+};
 
 /* دریافت کاربران */
 async function loadUsers(){
+ if(!currentUser)return;
+
  const {data,error}=await db.from("profiles")
   .select("id,username")
   .neq("id",currentUser.id)
@@ -656,11 +748,14 @@ async function startApp(user){
   }catch(error){
    console.log("Push setup:",error.message);
   }
+
+  return true;
  }catch(error){
   console.error(error);
   currentUser=null;
-  showAuthScreen("authForm");
-  status("خطا در آماده‌سازی حساب: "+error.message);
+  if(refreshTimer)clearInterval(refreshTimer);
+  refreshTimer=null;
+  selectedUser=null;
   throw error;
  }
 }
@@ -696,7 +791,17 @@ $("signup").onclick=async()=>{
    return;
   }
 
-  await startApp(data.user);
+  try{
+   await startApp(data.user);
+  }catch(profileError){
+   if(isUsernameTaken(profileError)){
+    showUsernameTakenScreen(data.user,username);
+   }else{
+    showAuthScreen("authForm");
+    status("حساب ساخته شد، اما آماده‌سازی پروفایل ناموفق بود: "+profileError.message);
+   }
+  }
+
  }catch(error){
   console.error(error);
   status("خطا در ثبت‌نام: "+error.message);
@@ -726,7 +831,18 @@ $("login").onclick=async()=>{
  try{
   const {data,error}=await db.auth.signInWithPassword({email,password});
   if(error)throw error;
-  await startApp(data.user);
+
+  try{
+   await startApp(data.user);
+  }catch(profileError){
+   if(isUsernameTaken(profileError)){
+    showUsernameTakenScreen(data.user,$("username").value.trim());
+   }else{
+    showAuthScreen("authForm");
+    status("ورود انجام شد، اما آماده‌سازی حساب ناموفق بود: "+profileError.message);
+   }
+  }
+
  }catch(error){
   console.error(error);
   status("خطا در ورود: "+error.message);
@@ -762,6 +878,8 @@ $("logout").onclick=async()=>{
 
  currentUser=null;
  selectedUser=null;
+ pendingProfileUser=null;
+ confirmedUser=null;
  $("messages").innerHTML="";
  $("messages").dataset.signature="";
  $("users").innerHTML="";
