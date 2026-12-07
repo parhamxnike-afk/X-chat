@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -18,8 +19,7 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 .auth{max-width:400px;margin:35px auto;padding:20px}
 .auth h2{text-align:center}
 .auth button{width:100%;margin-top:10px}
-#appArea{display:none}
-#resetArea{display:none}
+#appArea,#resetArea{display:none}
 .layout{display:grid;grid-template-columns:270px 1fr;min-height:540px}
 .sidebar{background:#14233a;padding:15px;border-left:1px solid #263954}
 .sidebar h3{font-size:15px}
@@ -55,6 +55,7 @@ header{padding:13px}
 </style>
 </head>
 <body>
+
 <div class="app">
 <header>
  <div>
@@ -68,46 +69,47 @@ header{padding:13px}
 </header>
 
 <section id="authArea" class="auth">
-<div id="authForm">
-<h2>به X Chat خوش آمدی</h2>
-<input id="username" placeholder="نام کاربری (برای ثبت‌نام)">
-<input id="email" type="email" placeholder="ایمیل">
-<input id="password" type="password" placeholder="رمز عبور (حداقل ۶ کاراکتر)">
-<button id="signup">ثبت‌نام</button>
-<button id="login" style="background:#344b6b">ورود</button>
-<button id="forgotPassword" class="forgot-btn">🔑 فراموشی رمز عبور؟</button>
-</div>
+ <div id="authForm">
+  <h2>به X Chat خوش آمدی</h2>
+  <input id="username" placeholder="نام کاربری (برای ثبت‌نام)">
+  <input id="email" type="email" placeholder="ایمیل">
+  <input id="password" type="password" placeholder="رمز عبور (حداقل ۶ کاراکتر)">
+  <button id="signup">ثبت‌نام</button>
+  <button id="login" style="background:#344b6b">ورود</button>
+  <button id="forgotPassword" class="forgot-btn">🔑 فراموشی رمز عبور؟</button>
+ </div>
 
-<div id="resetArea">
-<h2>🔐 بازیابی رمز عبور</h2>
-<p style="color:#a9bdd7;text-align:center;font-size:13px">
-رمز عبور جدید خودت را وارد کن.
-</p>
-<input id="newPassword" type="password" placeholder="رمز عبور جدید (حداقل ۶ کاراکتر)">
-<input id="confirmPassword" type="password" placeholder="تکرار رمز عبور جدید">
-<button id="saveNewPassword">ذخیره رمز جدید</button>
-</div>
+ <div id="resetArea">
+  <h2>🔐 بازیابی رمز عبور</h2>
+  <p style="color:#a9bdd7;text-align:center;font-size:13px">
+   رمز عبور جدید خودت را وارد کن.
+  </p>
+  <input id="newPassword" type="password" placeholder="رمز عبور جدید (حداقل ۶ کاراکتر)">
+  <input id="confirmPassword" type="password" placeholder="تکرار رمز عبور جدید">
+  <button id="saveNewPassword">ذخیره رمز جدید</button>
+  <button id="cancelRecovery" style="background:#344b6b">بازگشت به ورود</button>
+ </div>
 
-<div id="status">برای شروع ثبت‌نام کن یا وارد شو.</div>
+ <div id="status">برای شروع ثبت‌نام کن یا وارد شو.</div>
 </section>
 
 <section id="appArea">
-<div class="layout">
-<aside class="sidebar">
-<h3>👥 کاربران</h3>
-<div id="users"></div>
-</aside>
-<main class="chat">
-<div class="chat-title" id="chatTitle">یک کاربر انتخاب کن</div>
-<div id="messages"></div>
-<div class="send">
-<label class="file-label" for="fileInput">📎 فایل</label>
-<input id="fileInput" type="file" accept="image/*,.pdf,.txt,.doc,.docx,.zip" disabled>
-<input id="messageInput" placeholder="پیامت را بنویس..." disabled>
-<button id="sendBtn" disabled>ارسال</button>
-</div>
-</main>
-</div>
+ <div class="layout">
+  <aside class="sidebar">
+   <h3>👥 کاربران</h3>
+   <div id="users"></div>
+  </aside>
+  <main class="chat">
+   <div class="chat-title" id="chatTitle">یک کاربر انتخاب کن</div>
+   <div id="messages"></div>
+   <div class="send">
+    <label class="file-label" for="fileInput">📎 فایل</label>
+    <input id="fileInput" type="file" accept="image/*,.pdf,.txt,.doc,.docx,.zip" disabled>
+    <input id="messageInput" placeholder="پیامت را بنویس..." disabled>
+    <button id="sendBtn" disabled>ارسال</button>
+   </div>
+  </main>
+ </div>
 </section>
 </div>
 
@@ -123,8 +125,19 @@ let currentUser=null;
 let selectedUser=null;
 let refreshTimer=null;
 let isPasswordRecovery=false;
+let recoverySessionReady=false;
 
-function status(s){$("status").textContent=s}
+function status(s){
+ $("status").textContent=s;
+}
+
+function hasRecoveryMarker(){
+ const query=new URLSearchParams(window.location.search);
+ const hash=new URLSearchParams(window.location.hash.replace(/^#/,""));
+
+ return query.get("type")==="recovery" ||
+        hash.get("type")==="recovery";
+}
 
 function showApp(){
  $("authArea").style.display="none";
@@ -147,11 +160,23 @@ function showRecoveryForm(){
  $("authForm").style.display="none";
  $("resetArea").style.display="block";
  $("logout").style.display="none";
- status("لطفاً رمز عبور جدیدت را وارد کن.");
+ status("رمز عبور جدیدت را وارد کن.");
 }
 
-// دریافت لینک بازیابی رمز عبور
+// تشخیص رویداد بازیابی Supabase
+db.auth.onAuthStateChange((event,session)=>{
+
+ if(event==="PASSWORD_RECOVERY"){
+  isPasswordRecovery=true;
+  recoverySessionReady=!!session;
+  showRecoveryForm();
+ }
+
+});
+
+// درخواست لینک بازیابی
 $("forgotPassword").onclick=async()=>{
+
  const email=$("email").value.trim();
 
  if(!email){
@@ -160,30 +185,40 @@ $("forgotPassword").onclick=async()=>{
   return;
  }
 
+ $("forgotPassword").disabled=true;
  status("در حال ارسال لینک بازیابی...");
 
- $("forgotPassword").disabled=true;
-
  try{
+
   const {error}=await db.auth.resetPasswordForEmail(email,{
    redirectTo:window.location.origin+window.location.pathname
   });
 
   if(error)throw error;
 
-  status("اگر این ایمیل ثبت شده باشد، لینک بازیابی برایش ارسال می‌شود. صندوق ورودی و پوشه Spam را بررسی کن.");
+  status("اگر این ایمیل ثبت شده باشد، لینک بازیابی ارسال می‌شود. صندوق ورودی و Spam را بررسی کن.");
+
  }catch(error){
+
   console.error(error);
   status("خطا در ارسال لینک: "+error.message);
+
  }finally{
   $("forgotPassword").disabled=false;
  }
+
 };
 
-// ذخیره رمز عبور جدید
+// ذخیره رمز جدید
 $("saveNewPassword").onclick=async()=>{
+
  const password=$("newPassword").value;
  const confirm=$("confirmPassword").value;
+
+ if(!isPasswordRecovery){
+  status("نشست بازیابی معتبر نیست. دوباره درخواست بازیابی بده.");
+  return;
+ }
 
  if(password.length<6){
   status("رمز عبور باید حداقل ۶ کاراکتر باشد.");
@@ -196,43 +231,84 @@ $("saveNewPassword").onclick=async()=>{
  }
 
  $("saveNewPassword").disabled=true;
- status("در حال تغییر رمز عبور...");
+ status("در حال بررسی لینک بازیابی...");
 
  try{
-  const {data,error}=await db.auth.updateUser({
+
+  const {data:sessionData,error:sessionError}=await db.auth.getSession();
+
+  if(sessionError)throw sessionError;
+
+  if(!sessionData.session){
+   throw new Error("نشست بازیابی منقضی شده است. دوباره لینک بازیابی درخواست کن.");
+  }
+
+  recoverySessionReady=true;
+  status("در حال تغییر رمز عبور...");
+
+  const {error}=await db.auth.updateUser({
    password:password
   });
 
   if(error)throw error;
 
-  isPasswordRecovery=false;
-
-  $("newPassword").value="";
-  $("confirmPassword").value="";
-
+  // خروج از نشست بازیابی پس از تغییر موفق رمز
   await db.auth.signOut();
 
   currentUser=null;
   selectedUser=null;
+  isPasswordRecovery=false;
+  recoverySessionReady=false;
+
+  $("newPassword").value="";
+  $("confirmPassword").value="";
+
+  // پاک کردن اطلاعات بازیابی از نوار آدرس
+  window.history.replaceState(
+   {},
+   document.title,
+   window.location.pathname
+  );
 
   showAuth();
   status("✅ رمز عبور با موفقیت تغییر کرد. حالا با رمز جدید وارد شو.");
 
  }catch(error){
+
   console.error(error);
   status("خطا در تغییر رمز: "+error.message);
+
  }finally{
   $("saveNewPassword").disabled=false;
  }
+
 };
 
-// تشخیص باز شدن لینک بازیابی
-db.auth.onAuthStateChange((event,session)=>{
- if(event==="PASSWORD_RECOVERY"){
-  showRecoveryForm();
- }
-});
+// بازگشت از صفحه بازیابی
+$("cancelRecovery").onclick=async()=>{
 
+ if(isPasswordRecovery){
+  await db.auth.signOut();
+ }
+
+ isPasswordRecovery=false;
+ recoverySessionReady=false;
+
+ $("newPassword").value="";
+ $("confirmPassword").value="";
+
+ window.history.replaceState(
+  {},
+  document.title,
+  window.location.pathname
+ );
+
+ showAuth();
+ status("برای ورود، ایمیل و رمز عبورت را وارد کن.");
+
+};
+
+// اعلان‌ها
 function urlBase64ToUint8Array(value){
  const padding="=".repeat((4-value.length%4)%4);
  const base64=(value+padding).replace(/-/g,"+").replace(/_/g,"/");
@@ -240,7 +316,9 @@ function urlBase64ToUint8Array(value){
 }
 
 async function registerServiceWorker(){
- if(!("serviceWorker" in navigator)) throw new Error("Service Worker پشتیبانی نمی‌شود.");
+ if(!("serviceWorker" in navigator))
+  throw new Error("Service Worker پشتیبانی نمی‌شود.");
+
  const registration=await navigator.serviceWorker.register("./service-worker.js");
  await navigator.serviceWorker.ready;
  return registration;
@@ -251,22 +329,40 @@ async function savePushSubscription(subscription){
   user_id:currentUser.id,
   subscription:subscription.toJSON()
  },{onConflict:"user_id,subscription"});
- if(error) throw error;
+
+ if(error)throw error;
 }
 
 async function enableNotifications(){
- if(!currentUser){alert("ابتدا وارد حساب شو.");return}
- if(!("Notification" in window)||!("PushManager" in window)){
-  alert("مرورگر از اعلان پشتیبانی نمی‌کند.");return;
+
+ if(!currentUser){
+  alert("ابتدا وارد حساب شو.");
+  return;
  }
- if(!window.isSecureContext){alert("سایت باید با HTTPS باز شود.");return}
+
+ if(!("Notification" in window)||!("PushManager" in window)){
+  alert("مرورگر از اعلان پشتیبانی نمی‌کند.");
+  return;
+ }
+
+ if(!window.isSecureContext){
+  alert("سایت باید با HTTPS باز شود.");
+  return;
+ }
 
  try{
+
   $("notifyBtn").disabled=true;
+
   const permission=await Notification.requestPermission();
-  if(permission!=="granted"){status("مجوز اعلان داده نشد.");return}
+
+  if(permission!=="granted"){
+   status("مجوز اعلان داده نشد.");
+   return;
+  }
 
   const registration=await registerServiceWorker();
+
   let subscription=await registration.pushManager.getSubscription();
 
   if(!subscription){
@@ -277,54 +373,89 @@ async function enableNotifications(){
   }
 
   await savePushSubscription(subscription);
+
   $("notifyBtn").textContent="🔔 اعلان فعال است";
   $("notifyBtn").style.background="#167b55";
+
   status("اعلان‌ها فعال شدند.");
+
  }catch(error){
+
   console.error(error);
   status("خطا در اعلان: "+error.message);
+
  }finally{
   $("notifyBtn").disabled=false;
  }
+
 }
+
 $("notifyBtn").onclick=enableNotifications;
 
+// پروفایل
 async function ensureProfile(user){
- const username=(user.user_metadata?.username||user.email.split("@")[0]).trim().slice(0,30);
+
+ const username=(
+  user.user_metadata?.username ||
+  user.email.split("@")[0]
+ ).trim().slice(0,30);
+
  const {error}=await db.from("profiles").upsert(
   {id:user.id,username},
   {onConflict:"id",ignoreDuplicates:true}
  );
- if(error) throw error;
+
+ if(error)throw error;
 }
 
+// دریافت کاربران
 async function loadUsers(){
+
  const {data,error}=await db.from("profiles")
   .select("id,username")
   .neq("id",currentUser.id)
   .order("username");
 
- if(error){status("خطا در دریافت کاربران: "+error.message);return}
+ if(error){
+  status("خطا در دریافت کاربران: "+error.message);
+  return;
+ }
+
  $("users").innerHTML="";
 
  (data||[]).forEach(user=>{
+
   const el=document.createElement("div");
-  el.className="user"+(selectedUser?.id===user.id?" active":"");
+
+  el.className="user"+(
+   selectedUser?.id===user.id?" active":""
+  );
+
   el.textContent="👤 "+user.username;
+
   el.onclick=async()=>{
+
    selectedUser=user;
+
    $("chatTitle").textContent="چت با "+user.username;
    $("messageInput").disabled=false;
    $("sendBtn").disabled=false;
    $("fileInput").disabled=false;
+
    await loadUsers();
    await loadMessages();
+
   };
+
   $("users").appendChild(el);
+
  });
+
 }
 
+// دریافت پیام‌ها
 async function loadMessages(){
+
  if(!selectedUser||!currentUser)return;
 
  const box=$("messages");
@@ -358,41 +489,59 @@ async function loadMessages(){
  const fragment=document.createDocumentFragment();
 
  for(const m of messages){
-  const el=document.createElement("div");
-  el.className="msg"+(m.sender_id===currentUser.id?" mine":"");
 
-  if(m.content){
+  const el=document.createElement("div");
+
+  el.className="msg"+(
+   m.sender_id===currentUser.id?" mine":""
+  );
+
+  if(m.content&&m.content.trim()){
+
    const content=document.createElement("div");
    content.textContent=m.content;
    el.appendChild(content);
+
   }
 
   if(m.media_url){
+
    const {data:fileData,error:fileError}=await db.storage
     .from("chat-media")
     .createSignedUrl(m.media_url,3600);
 
    if(!fileError&&fileData?.signedUrl){
+
     if(m.message_type==="image"){
+
      const img=document.createElement("img");
      img.src=fileData.signedUrl;
      img.alt="تصویر ارسال‌شده";
      img.loading="lazy";
+
      el.appendChild(img);
+
     }else{
+
      const link=document.createElement("a");
      link.href=fileData.signedUrl;
      link.target="_blank";
      link.rel="noopener noreferrer";
      link.className="file-link";
      link.textContent="📎 دریافت فایل";
+
      el.appendChild(link);
+
     }
+
    }else{
+
     const errorText=document.createElement("div");
     errorText.textContent="فایل در دسترس نیست.";
     el.appendChild(errorText);
+
    }
+
   }
 
   const time=document.createElement("time");
@@ -400,6 +549,7 @@ async function loadMessages(){
   el.appendChild(time);
 
   fragment.appendChild(el);
+
  }
 
  box.replaceChildren(fragment);
@@ -408,13 +558,19 @@ async function loadMessages(){
  if(wasAtBottom){
   box.scrollTop=box.scrollHeight;
  }
+
 }
 
+// آپلود فایل
 async function uploadFile(file){
+
  if(!currentUser)throw new Error("ابتدا وارد حساب شو.");
- if(file.size>10*1024*1024)throw new Error("حجم فایل نباید بیشتر از ۱۰ مگابایت باشد.");
+
+ if(file.size>10*1024*1024)
+  throw new Error("حجم فایل نباید بیشتر از ۱۰ مگابایت باشد.");
 
  const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+
  const path=currentUser.id+"/"+crypto.randomUUID()+"_"+safeName;
 
  const {error}=await db.storage.from("chat-media").upload(path,file,{
@@ -424,97 +580,136 @@ async function uploadFile(file){
  });
 
  if(error)throw error;
+
  return path;
 }
 
+// ارسال پیام
 async function sendMessage(){
+
  if(!selectedUser||!currentUser)return;
 
  let content=$("messageInput").value.trim();
  const file=$("fileInput").files[0];
 
  if(!content&&!file)return;
- if(file&&!content){
-  content=" ";
- }
 
  $("sendBtn").disabled=true;
  $("fileInput").disabled=true;
 
  try{
+
   let mediaUrl=null;
   let messageType="text";
 
   if(file){
+
    status("در حال آپلود فایل...");
+
    mediaUrl=await uploadFile(file);
+
    messageType=file.type.startsWith("image/")?"image":"file";
+
   }
 
   status("در حال ارسال پیام...");
 
   const {data:message,error}=await db.from("messages").insert({
+
    sender_id:currentUser.id,
    receiver_id:selectedUser.id,
    content,
    message_type:messageType,
    media_url:mediaUrl
+
   }).select("id").single();
 
   if(error)throw error;
 
   $("messageInput").value="";
   $("fileInput").value="";
+
   await loadMessages();
 
   try{
+
    const {error:pushError}=await db.functions.invoke("send-push",{
     body:{message_id:message.id}
    });
+
    if(pushError)console.error("Push error:",pushError);
+
   }catch(pushError){
    console.error(pushError);
   }
 
   status("پیام با موفقیت ارسال شد.");
+
  }catch(error){
+
   console.error(error);
   status("خطا در ارسال: "+error.message);
+
  }finally{
+
   $("sendBtn").disabled=false;
   $("fileInput").disabled=false;
+
  }
+
 }
 
+// شروع برنامه
 async function startApp(user){
+
  try{
+
   currentUser=user;
+
   await ensureProfile(user);
+
   showApp();
+
   await loadUsers();
 
   if(refreshTimer)clearInterval(refreshTimer);
+
   refreshTimer=setInterval(()=>{
    loadUsers();
    if(selectedUser)loadMessages();
   },5000);
 
   try{
+
    const registration=await registerServiceWorker();
+
    const subscription=await registration.pushManager.getSubscription();
+
    if(subscription&&Notification.permission==="granted"){
+
     await savePushSubscription(subscription);
+
     $("notifyBtn").textContent="🔔 اعلان فعال است";
     $("notifyBtn").style.background="#167b55";
+
    }
-  }catch(error){console.log("Push setup:",error.message)}
+
+  }catch(error){
+   console.log("Push setup:",error.message);
+  }
+
  }catch(error){
+
   showAuth();
   status("خطا در آماده‌سازی حساب: "+error.message);
+
  }
+
 }
 
+// ثبت‌نام
 $("signup").onclick=async()=>{
+
  const username=$("username").value.trim();
  const email=$("email").value.trim();
  const password=$("password").value;
@@ -525,19 +720,35 @@ $("signup").onclick=async()=>{
  }
 
  status("در حال ثبت‌نام...");
+
  const {data,error}=await db.auth.signUp({
-  email,password,options:{data:{username}}
+  email,
+  password,
+  options:{data:{username}}
  });
 
- if(error){status("خطا: "+error.message);return}
+ if(error){
+  status("خطا: "+error.message);
+  return;
+ }
+
  if(!data.session){
   status("ثبت‌نام شد. ایمیلت را تأیید کن و سپس وارد شو.");
   return;
  }
+
  await startApp(data.user);
+
 };
 
+// ورود
 $("login").onclick=async()=>{
+
+ if(isPasswordRecovery){
+  status("ابتدا از صفحه بازیابی خارج شو.");
+  return;
+ }
+
  const email=$("email").value.trim();
  const password=$("password").value;
 
@@ -548,12 +759,23 @@ $("login").onclick=async()=>{
 
  status("در حال ورود...");
 
- const {data,error}=await db.auth.signInWithPassword({email,password});
- if(error){status("خطا در ورود: "+error.message);return}
+ const {data,error}=await db.auth.signInWithPassword({
+  email,
+  password
+ });
+
+ if(error){
+  status("خطا در ورود: "+error.message);
+  return;
+ }
+
  await startApp(data.user);
+
 };
 
+// دکمه‌ها
 $("sendBtn").onclick=sendMessage;
+
 $("messageInput").addEventListener("keydown",e=>{
  if(e.key==="Enter")sendMessage();
 });
@@ -563,7 +785,9 @@ $("fileInput").addEventListener("change",()=>{
  if(file)status("فایل انتخاب شد: "+file.name);
 });
 
+// خروج
 $("logout").onclick=async()=>{
+
  if(refreshTimer)clearInterval(refreshTimer);
 
  await db.auth.signOut();
@@ -576,20 +800,59 @@ $("logout").onclick=async()=>{
  $("messageInput").disabled=true;
  $("sendBtn").disabled=true;
  $("fileInput").disabled=true;
+
  $("notifyBtn").textContent="🔔 فعال‌سازی اعلان";
  $("notifyBtn").style.background="#344b6b";
 
  showAuth();
  status("از حساب خارج شدی.");
+
 };
 
+// راه‌اندازی اولیه
 (async()=>{
- const {data}=await db.auth.getSession();
 
- if(data.session&&!isPasswordRecovery){
-  await startApp(data.session.user);
+ try{
+
+  const {data,error}=await db.auth.getSession();
+
+  if(error)throw error;
+
+  // اگر کاربر با لینک بازیابی برگشته باشد
+  if(hasRecoveryMarker()){
+
+   isPasswordRecovery=true;
+   recoverySessionReady=!!data.session;
+
+   showRecoveryForm();
+
+   if(!data.session){
+    status("لینک بازیابی معتبر نیست یا منقضی شده است. دوباره درخواست لینک بده.");
+   }else{
+    status("لینک بازیابی تأیید شد. رمز جدیدت را وارد کن.");
+   }
+
+   return;
+
+  }
+
+  // در حالت بازیابی هرگز وارد چت نشو
+  if(isPasswordRecovery)return;
+
+  if(data.session){
+   await startApp(data.session.user);
+  }
+
+ }catch(error){
+
+  console.error(error);
+  showAuth();
+  status("خطا در راه‌اندازی: "+error.message);
+
  }
+
 })();
+
 </script>
 </body>
 </html>
