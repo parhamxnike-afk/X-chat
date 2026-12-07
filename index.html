@@ -169,6 +169,7 @@ function showApp(){
 function showRecoveryForm(){
  isPasswordRecovery=true;
  recoverySessionReady=true;
+ recoveryEventSeen=true;
  showAuthScreen("resetArea");
  status("لینک بازیابی تأیید شد. رمز جدیدت را وارد کن.");
 }
@@ -213,7 +214,6 @@ $("sendRecovery").onclick=async()=>{
  status("در حال ارسال لینک بازیابی...");
 
  try{
-
   const {error}=await db.auth.resetPasswordForEmail(email,{
    redirectTo:location.origin+location.pathname
   });
@@ -223,10 +223,8 @@ $("sendRecovery").onclick=async()=>{
   status("اگر این ایمیل ثبت شده باشد، لینک بازیابی ارسال می‌شود. صندوق ورودی و Spam را بررسی کن.");
 
  }catch(error){
-
   console.error(error);
   status("خطا در ارسال ایمیل: "+error.message);
-
  }finally{
   $("sendRecovery").disabled=false;
  }
@@ -261,7 +259,6 @@ $("saveNewPassword").onclick=async()=>{
  status("در حال بررسی لینک بازیابی...");
 
  try{
-
   const {data,error:sessionError}=await db.auth.getSession();
 
   if(sessionError)throw sessionError;
@@ -270,7 +267,6 @@ $("saveNewPassword").onclick=async()=>{
   status("در حال تغییر رمز عبور...");
 
   const {error}=await db.auth.updateUser({password});
-
   if(error)throw error;
 
   await db.auth.signOut();
@@ -290,15 +286,11 @@ $("saveNewPassword").onclick=async()=>{
   status("✅ رمز عبور با موفقیت تغییر کرد. حالا با رمز جدید وارد شو.");
 
  }catch(error){
-
   console.error(error);
   status("خطا در تغییر رمز: "+error.message);
-
  }finally{
-
   recoveryProcessing=false;
   $("saveNewPassword").disabled=false;
-
  }
 
 };
@@ -363,7 +355,6 @@ async function enableNotifications(){
  }
 
  try{
-
   $("notifyBtn").disabled=true;
 
   const permission=await Notification.requestPermission();
@@ -577,7 +568,6 @@ async function sendMessage(){
  $("fileInput").disabled=true;
 
  try{
-
   let mediaUrl=null;
   let messageType="text";
 
@@ -629,7 +619,6 @@ async function sendMessage(){
 async function startApp(user){
 
  try{
-
   currentUser=user;
   await ensureProfile(user);
   showApp();
@@ -643,7 +632,6 @@ async function startApp(user){
   },5000);
 
   try{
-
    const registration=await registerServiceWorker();
    const subscription=await registration.pushManager.getSubscription();
 
@@ -652,12 +640,12 @@ async function startApp(user){
     $("notifyBtn").textContent="🔔 اعلان فعال است";
     $("notifyBtn").style.background="#167b55";
    }
-
   }catch(error){
    console.log("Push setup:",error.message);
   }
 
  }catch(error){
+  console.error(error);
   showAuthScreen("authForm");
   status("خطا در آماده‌سازی حساب: "+error.message);
  }
@@ -676,23 +664,29 @@ $("signup").onclick=async()=>{
   return;
  }
 
+ $("signup").disabled=true;
  status("در حال ثبت‌نام...");
 
- const {data,error}=await db.auth.signUp({
-  email,password,options:{data:{username}}
- });
+ try{
+  const {data,error}=await db.auth.signUp({
+   email,password,options:{data:{username}}
+  });
 
- if(error){
-  status("خطا: "+error.message);
-  return;
+  if(error)throw error;
+
+  if(!data.session){
+   status("ثبت‌نام شد. ایمیلت را تأیید کن و سپس وارد شو.");
+   return;
+  }
+
+  await startApp(data.user);
+
+ }catch(error){
+  console.error(error);
+  status("خطا در ثبت‌نام: "+error.message);
+ }finally{
+  $("signup").disabled=false;
  }
-
- if(!data.session){
-  status("ثبت‌نام شد. ایمیلت را تأیید کن و سپس وارد شو.");
-  return;
- }
-
- await startApp(data.user);
 
 };
 
@@ -712,16 +706,22 @@ $("login").onclick=async()=>{
   return;
  }
 
+ $("login").disabled=true;
  status("در حال ورود...");
 
- const {data,error}=await db.auth.signInWithPassword({email,password});
+ try{
+  const {data,error}=await db.auth.signInWithPassword({email,password});
 
- if(error){
+  if(error)throw error;
+
+  await startApp(data.user);
+
+ }catch(error){
+  console.error(error);
   status("خطا در ورود: "+error.message);
-  return;
+ }finally{
+  $("login").disabled=false;
  }
-
- await startApp(data.user);
 
 };
 
@@ -741,13 +741,22 @@ $("fileInput").addEventListener("change",()=>{
 $("logout").onclick=async()=>{
 
  if(refreshTimer)clearInterval(refreshTimer);
+ refreshTimer=null;
 
- await db.auth.signOut();
+ try{
+  const {error}=await db.auth.signOut();
+  if(error)throw error;
+ }catch(error){
+  console.error(error);
+  status("خطا در خروج: "+error.message);
+  return;
+ }
 
  currentUser=null;
  selectedUser=null;
 
  $("messages").innerHTML="";
+ $("messages").dataset.signature="";
  $("users").innerHTML="";
  $("messageInput").disabled=true;
  $("sendBtn").disabled=true;
@@ -761,65 +770,27 @@ $("logout").onclick=async()=>{
 
 };
 
- // راه‌اندازی اولیه - بدون ورود خودکار
+// راه‌اندازی اولیه - بدون ورود خودکار
 (async()=>{
  try{
-  // حفظ نشست مخصوص بازیابی رمز
-  if(hasRecoveryMarker()){
-   const {data,error}=await db.auth.getSession();
-   if(error)throw error;
 
-   if(recoveryEventSeen && data.session){
-    showRecoveryForm();
-   }else{
-    showAuthScreen("authForm");
-    status("در حال تأیید لینک بازیابی... اگر لینک منقضی شده، دوباره درخواست بده.");
-   }
-   return;
-  }
-
-  // بستن نشست قبلی هنگام باز شدن سایت
-  await db.auth.signOut();
-
-  currentUser=null;
-  selectedUser=null;
-
+  // در شروع همیشه صفحه ورود نمایش داده می‌شود.
+  // نشست قبلی حفظ می‌شود، اما برنامه خودکار وارد چت نمی‌شود.
   showAuthScreen("authForm");
   status("برای ورود، ایمیل و رمز عبورت را وارد کن.");
 
- }catch(error){
-  console.error(error);
-  showAuthScreen("authForm");
-  status("خطا در راه‌اندازی: "+error.message);
- }
-})();
-
- try{
-
-  const {data,error}=await db.auth.getSession();
-  if(error)throw error;
-
-  if(isPasswordRecovery&&recoveryEventSeen&&data.session){
-   showRecoveryForm();
-   return;
-  }
-
+  // بررسی لینک بازیابی رمز عبور
   if(hasRecoveryMarker()){
 
-   if(data.session&&recoveryEventSeen){
+   const {data,error}=await db.auth.getSession();
+   if(error)throw error;
+
+   if(data.session){
     showRecoveryForm();
    }else{
-    showAuthScreen("authForm");
     status("در حال تأیید لینک بازیابی... اگر لینک منقضی شده، دوباره درخواست بده.");
    }
 
-   return;
-  }
-
-  if(isPasswordRecovery)return;
-
-  if(data.session){
-   await startApp(data.session.user);
   }
 
  }catch(error){
@@ -827,9 +798,7 @@ $("logout").onclick=async()=>{
   showAuthScreen("authForm");
   status("خطا در راه‌اندازی: "+error.message);
  }
-
 })();
-
 </script>
 </body>
 </html>
