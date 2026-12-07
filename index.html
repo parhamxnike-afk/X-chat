@@ -128,6 +128,8 @@ const SUPABASE_URL="https://rxjmnlivdtivpknzwwcq.supabase.co";
 const SUPABASE_KEY="sb_publishable_DhuXIk2DxDopcgbggz0RDw_qnCHu0aw";
 const VAPID_PUBLIC_KEY="BCezDQplrOU_SQHHuoGCub3Krmf7BkI6HYJAGVNI5EMuEYm6QelWLnTLaVeNuqWk1cJVcb3MXtMulGadoRz6RdA";
 
+const SITE_URL="https://parhamxnike-afk.github.io/X-chat/";
+
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=id=>document.getElementById(id);
 
@@ -143,12 +145,13 @@ function status(s){
  $("status").textContent=s;
 }
 
+// تشخیص فقط لینک واقعی بازیابی رمز
 function hasRecoveryMarker(){
  const query=new URLSearchParams(location.search);
  const hash=new URLSearchParams(location.hash.replace(/^#/,""));
+
  return query.get("type")==="recovery" ||
-        hash.get("type")==="recovery" ||
-        query.has("code");
+        hash.get("type")==="recovery";
 }
 
 function showAuthScreen(screen="authForm"){
@@ -178,10 +181,19 @@ function showRecoveryForm(){
 db.auth.onAuthStateChange((event,session)=>{
 
  if(event==="PASSWORD_RECOVERY" && session){
-  isPasswordRecovery=true;
-  recoverySessionReady=true;
-  recoveryEventSeen=true;
   showRecoveryForm();
+  return;
+ }
+
+ // تأیید ایمیل ثبت‌نام؛ نمایش صفحه ورود
+ if(event==="SIGNED_IN" && session && !isPasswordRecovery){
+  const query=new URLSearchParams(location.search);
+
+  if(query.has("code")){
+   history.replaceState({},document.title,location.pathname);
+   showAuthScreen("authForm");
+   status("✅ ایمیلت تأیید شد. حالا با ایمیل و رمز عبورت وارد شو.");
+  }
  }
 
 });
@@ -215,7 +227,7 @@ $("sendRecovery").onclick=async()=>{
 
  try{
   const {error}=await db.auth.resetPasswordForEmail(email,{
-   redirectTo:location.origin+location.pathname
+   redirectTo:SITE_URL
   });
 
   if(error)throw error;
@@ -669,13 +681,18 @@ $("signup").onclick=async()=>{
 
  try{
   const {data,error}=await db.auth.signUp({
-   email,password,options:{data:{username}}
+   email,
+   password,
+   options:{
+    data:{username},
+    emailRedirectTo:SITE_URL
+   }
   });
 
   if(error)throw error;
 
   if(!data.session){
-   status("ثبت‌نام شد. ایمیلت را تأیید کن و سپس وارد شو.");
+   status("ثبت‌نام انجام شد. ایمیلت را تأیید کن؛ سپس با ایمیل و رمز عبورت وارد شو.");
    return;
   }
 
@@ -770,16 +787,15 @@ $("logout").onclick=async()=>{
 
 };
 
-// راه‌اندازی اولیه - بدون ورود خودکار
+// راه‌اندازی اولیه
 (async()=>{
  try{
 
-  // در شروع همیشه صفحه ورود نمایش داده می‌شود.
-  // نشست قبلی حفظ می‌شود، اما برنامه خودکار وارد چت نمی‌شود.
   showAuthScreen("authForm");
   status("برای ورود، ایمیل و رمز عبورت را وارد کن.");
 
-  // بررسی لینک بازیابی رمز عبور
+  // فقط لینک بازیابی رمز را بررسی می‌کنیم؛
+  // وجود code به‌تنهایی به معنی بازیابی رمز نیست.
   if(hasRecoveryMarker()){
 
    const {data,error}=await db.auth.getSession();
