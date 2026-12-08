@@ -153,6 +153,7 @@ let recoverySessionReady=false;
 let recoveryEventSeen=false;
 let recoveryProcessing=false;
 let confirmedUser=null;
+let sendingMessage=false;
 
 function status(s){
  $("status").textContent=s;
@@ -396,7 +397,6 @@ async function enableNotifications(){
 
 $("notifyBtn").onclick=enableNotifications;
 
-/* جلوگیری از نام کاربری تکراری */
 async function ensureProfile(user){
  const emailName=(user.email||"user").split("@")[0];
  const preferred=(user.user_metadata?.username||emailName)
@@ -470,7 +470,7 @@ async function loadUsers(){
  });
 }
 
-/* دریافت پیام‌ها - نسخه اصلاح‌شده */
+/* دریافت پیام‌ها */
 async function loadMessages(){
  if(!selectedUser||!currentUser)return;
 
@@ -515,11 +515,18 @@ async function loadMessages(){
   }
 
   if(m.media_url){
+   const isImage=m.message_type==="image";
+
    const {data:fileData,error:fileError}=await db.storage
-    .from("chat-media").createSignedUrl(m.media_url,3600);
+    .from("chat-media")
+    .createSignedUrl(
+     m.media_url,
+     3600,
+     isImage?{}:{download:true}
+    );
 
    if(!fileError&&fileData?.signedUrl){
-    if(m.message_type==="image"){
+    if(isImage){
      const img=document.createElement("img");
      img.src=fileData.signedUrl;
      img.alt="تصویر ارسال‌شده";
@@ -571,17 +578,25 @@ async function uploadFile(file){
  return path;
 }
 
-/* ارسال پیام */
+/* ارسال پیام - اصلاح‌شده */
 async function sendMessage(){
+ if(sendingMessage)return;
  if(!selectedUser||!currentUser)return;
 
  const content=$("messageInput").value.trim();
  const file=$("fileInput").files[0];
 
- if(!content&&!file)return;
+ if(!content&&!file){
+  status("متن پیام یا یک فایل انتخاب کن.");
+  return;
+ }
 
+ sendingMessage=true;
  $("sendBtn").disabled=true;
  $("fileInput").disabled=true;
+ $("messageInput").disabled=true;
+
+ let uploadedFilePath=null;
 
  try{
   let mediaUrl=null;
@@ -590,24 +605,34 @@ async function sendMessage(){
   if(file){
    status("در حال آپلود فایل...");
    mediaUrl=await uploadFile(file);
+   uploadedFilePath=mediaUrl;
    messageType=file.type.startsWith("image/")?"image":"file";
   }
+
+  /*
+   * اگر متن خالی باشد، نام فایل به‌عنوان متن پیام ذخیره می‌شود.
+   * بنابراین حتی ارسال فایل بدون متن نیز با content خالی انجام نمی‌شود.
+   */
+  const finalContent=content || (file ? "📎 "+file.name : "");
 
   status("در حال ارسال پیام...");
 
   const {data:message,error}=await db.from("messages").insert({
    sender_id:currentUser.id,
    receiver_id:selectedUser.id,
-   content,
+   content:finalContent,
    message_type:messageType,
    media_url:mediaUrl
   }).select("id").single();
 
   if(error)throw error;
 
+  uploadedFilePath=null;
+
   $("messageInput").value="";
   $("fileInput").value="";
   $("messages").dataset.signature="";
+
   await loadMessages();
 
   try{
@@ -616,16 +641,30 @@ async function sendMessage(){
    });
    if(pushError)console.error("Push error:",pushError);
   }catch(pushError){
-   console.error(pushError);
+   console.error("Push error:",pushError);
   }
 
-  status("پیام با موفقیت ارسال شد.");
+  status("پیام با موفقیت ارسال شد. ✅");
+
  }catch(error){
   console.error(error);
+
+  /* اگر آپلود انجام شده ولی ثبت پیام شکست خورده، فایل اضافی پاک شود */
+  if(uploadedFilePath){
+   try{
+    await db.storage.from("chat-media").remove([uploadedFilePath]);
+   }catch(cleanupError){
+    console.error("File cleanup error:",cleanupError);
+   }
+  }
+
   status("خطا در ارسال: "+error.message);
+
  }finally{
-  $("sendBtn").disabled=false;
-  $("fileInput").disabled=false;
+  sendingMessage=false;
+  $("sendBtn").disabled=!selectedUser;
+  $("fileInput").disabled=!selectedUser;
+  $("messageInput").disabled=!selectedUser;
  }
 }
 
@@ -743,7 +782,14 @@ $("messageInput").addEventListener("keydown",e=>{
 
 $("fileInput").addEventListener("change",()=>{
  const file=$("fileInput").files[0];
- if(file)status("فایل انتخاب شد: "+file.name);
+ if(file){
+  if(file.size>10*1024*1024){
+   status("حجم فایل نباید بیشتر از ۱۰ مگابایت باشد.");
+   $("fileInput").value="";
+   return;
+  }
+  status("فایل انتخاب شد: "+file.name+"؛ حالا روی ارسال بزن.");
+ }
 });
 
 /* خروج */
@@ -811,4 +857,4 @@ $("logout").onclick=async()=>{
 })();
 </script>
 </body>
- </html>
+</html>
