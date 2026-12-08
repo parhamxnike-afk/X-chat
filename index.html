@@ -153,7 +153,6 @@ let recoverySessionReady=false;
 let recoveryEventSeen=false;
 let recoveryProcessing=false;
 let confirmedUser=null;
-let sendingMessage=false;
 
 function status(s){
  $("status").textContent=s;
@@ -397,6 +396,7 @@ async function enableNotifications(){
 
 $("notifyBtn").onclick=enableNotifications;
 
+/* جلوگیری از نام کاربری تکراری */
 async function ensureProfile(user){
  const emailName=(user.email||"user").split("@")[0];
  const preferred=(user.user_metadata?.username||emailName)
@@ -470,7 +470,7 @@ async function loadUsers(){
  });
 }
 
-/* دریافت پیام‌ها */
+/* دریافت پیام‌ها - نسخه اصلاح‌شده */
 async function loadMessages(){
  if(!selectedUser||!currentUser)return;
 
@@ -503,29 +503,23 @@ async function loadMessages(){
   const el=document.createElement("div");
   el.className="msg"+(m.sender_id===currentUser.id?" mine":"");
 
-  if(m.media_url && (!m.content || m.content.startsWith("📎"))){
- const content=document.createElement("div");
- content.textContent="📎 فایل";
- el.appendChild(content);
-}else if(m.content && m.content.trim()){
- const content=document.createElement("div");
- content.textContent=m.content;
- el.appendChild(content);
+  if(m.content&&m.content.trim()){
+   const content=document.createElement("div");
+   content.textContent=m.content;
+   el.appendChild(content);
+  }else if(m.media_url){
+   const content=document.createElement("div");
+   content.textContent="📎 فایل";
+   content.style.marginBottom="8px";
+   el.appendChild(content);
   }
 
   if(m.media_url){
-   const isImage=m.message_type==="image";
-
    const {data:fileData,error:fileError}=await db.storage
-    .from("chat-media")
-    .createSignedUrl(
-     m.media_url,
-     3600,
-     isImage?{}:{download:true}
-    );
+    .from("chat-media").createSignedUrl(m.media_url,3600);
 
    if(!fileError&&fileData?.signedUrl){
-    if(isImage){
+    if(m.message_type==="image"){
      const img=document.createElement("img");
      img.src=fileData.signedUrl;
      img.alt="تصویر ارسال‌شده";
@@ -577,25 +571,17 @@ async function uploadFile(file){
  return path;
 }
 
-/* ارسال پیام - اصلاح‌شده */
+/* ارسال پیام */
 async function sendMessage(){
- if(sendingMessage)return;
  if(!selectedUser||!currentUser)return;
 
  const content=$("messageInput").value.trim();
  const file=$("fileInput").files[0];
 
- if(!content&&!file){
-  status("متن پیام یا یک فایل انتخاب کن.");
-  return;
- }
+ if(!content&&!file)return;
 
- sendingMessage=true;
  $("sendBtn").disabled=true;
  $("fileInput").disabled=true;
- $("messageInput").disabled=true;
-
- let uploadedFilePath=null;
 
  try{
   let mediaUrl=null;
@@ -604,34 +590,24 @@ async function sendMessage(){
   if(file){
    status("در حال آپلود فایل...");
    mediaUrl=await uploadFile(file);
-   uploadedFilePath=mediaUrl;
    messageType=file.type.startsWith("image/")?"image":"file";
   }
-
-  /*
-   * اگر متن خالی باشد، نام فایل به‌عنوان متن پیام ذخیره می‌شود.
-   * بنابراین حتی ارسال فایل بدون متن نیز با content خالی انجام نمی‌شود.
-   */
-  const finalContent=content || (file ? "📎 فایل" : "");
 
   status("در حال ارسال پیام...");
 
   const {data:message,error}=await db.from("messages").insert({
    sender_id:currentUser.id,
    receiver_id:selectedUser.id,
-   content:finalContent,
+   content,
    message_type:messageType,
    media_url:mediaUrl
   }).select("id").single();
 
   if(error)throw error;
 
-  uploadedFilePath=null;
-
   $("messageInput").value="";
   $("fileInput").value="";
   $("messages").dataset.signature="";
-
   await loadMessages();
 
   try{
@@ -640,30 +616,16 @@ async function sendMessage(){
    });
    if(pushError)console.error("Push error:",pushError);
   }catch(pushError){
-   console.error("Push error:",pushError);
+   console.error(pushError);
   }
 
-  status("پیام با موفقیت ارسال شد. ✅");
-
+  status("پیام با موفقیت ارسال شد.");
  }catch(error){
   console.error(error);
-
-  /* اگر آپلود انجام شده ولی ثبت پیام شکست خورده، فایل اضافی پاک شود */
-  if(uploadedFilePath){
-   try{
-    await db.storage.from("chat-media").remove([uploadedFilePath]);
-   }catch(cleanupError){
-    console.error("File cleanup error:",cleanupError);
-   }
-  }
-
   status("خطا در ارسال: "+error.message);
-
  }finally{
-  sendingMessage=false;
-  $("sendBtn").disabled=!selectedUser;
-  $("fileInput").disabled=!selectedUser;
-  $("messageInput").disabled=!selectedUser;
+  $("sendBtn").disabled=false;
+  $("fileInput").disabled=false;
  }
 }
 
@@ -781,14 +743,7 @@ $("messageInput").addEventListener("keydown",e=>{
 
 $("fileInput").addEventListener("change",()=>{
  const file=$("fileInput").files[0];
- if(file){
-  if(file.size>10*1024*1024){
-   status("حجم فایل نباید بیشتر از ۱۰ مگابایت باشد.");
-   $("fileInput").value="";
-   return;
-  }
-  status("فایل انتخاب شد: "+file.name+"؛ حالا روی ارسال بزن.");
- }
+ if(file)status("فایل انتخاب شد: "+file.name);
 });
 
 /* خروج */
@@ -856,4 +811,4 @@ $("logout").onclick=async()=>{
 })();
 </script>
 </body>
-</html>
+ </html>
