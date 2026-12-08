@@ -613,7 +613,7 @@ async function sendMessage(){
    * اگر متن خالی باشد، نام فایل به‌عنوان متن پیام ذخیره می‌شود.
    * بنابراین حتی ارسال فایل بدون متن نیز با content خالی انجام نمی‌شود.
    */
-  const finalContent=content || (file ? "📎 "+file.name : "");
+  const finalContent=content || (file ? "📎 فایل" : "");
 
   status("در حال ارسال پیام...");
 
