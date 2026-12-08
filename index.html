@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -12,7 +13,7 @@ body{margin:0;background:#0b1220;color:#fff;font-family:Tahoma,Arial,sans-serif;
 header{background:#172b49;padding:18px;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .logo{font-size:23px;font-weight:bold;color:#55aaff}
 .small{color:#a9bdd7;font-size:12px;margin-top:5px}
-button{border:0;border-radius:10px;padding:12px 16px;background:#2785ed;color:white;font-weight:bold;cursor:pointer}
+button{border:0;border-radius:10px;padding:12px 16px;background:#2785ed;color:white;font-weight:bold;cursor:pointer;touch-action:manipulation}
 button:disabled{opacity:.5;cursor:not-allowed}
 input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radius:10px;background:#0b1729;color:white;font-size:14px}
 .auth{max-width:400px;margin:35px auto;padding:20px}
@@ -32,6 +33,7 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 .msg.mine{background:#1769bd;margin-right:auto}
 .msg time{display:block;font-size:10px;color:#d4e5f8;margin-top:6px}
 .msg img{display:block;max-width:100%;max-height:260px;border-radius:10px;margin-top:8px}
+.msg audio{display:block;width:min(280px,100%);max-width:100%;margin-top:8px}
 .file-link{display:inline-block;color:#fff;background:#344b6b;padding:9px;border-radius:8px;margin-top:8px;text-decoration:none}
 .send{display:flex;gap:8px;padding:12px;background:#14233a;align-items:center}
 .send input{margin:0;min-width:0}
@@ -40,6 +42,8 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 .header-buttons{display:flex;gap:7px;align-items:center}
 .file-label{background:#344b6b;border-radius:10px;padding:12px;cursor:pointer;white-space:nowrap}
 #fileInput{display:none}
+#voiceBtn{background:#344b6b;min-width:48px;padding:12px 13px;user-select:none;-webkit-user-select:none;touch-action:none}
+#voiceBtn.recording{background:#c0394b;box-shadow:0 0 0 4px #c0394b33}
 .forgot-btn,.back-btn{background:transparent!important;color:#65b5ff!important;text-decoration:underline}
 .auth-subtitle{color:#a9bdd7;text-align:center;font-size:13px;line-height:2}
 .success-card{max-width:430px;margin:55px auto;padding:30px 22px;text-align:center}
@@ -57,6 +61,7 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 header{padding:13px}
 .send{gap:5px}
 .send button,.file-label{padding:11px 10px;font-size:12px}
+#voiceBtn{min-width:43px;padding:11px 9px}
 }
 </style>
 </head>
@@ -127,7 +132,8 @@ header{padding:13px}
    <div id="messages"></div>
    <div class="send">
     <label class="file-label" for="fileInput">📎 فایل</label>
-    <input id="fileInput" type="file" accept="image/*,.pdf,.txt,.doc,.docx,.zip" disabled>
+    <input id="fileInput" type="file" accept="image/*,.pdf,.txt,.doc,.docx,.zip,audio/*" disabled>
+    <button id="voiceBtn" type="button" disabled title="برای ضبط نگه دار">🎙️</button>
     <input id="messageInput" placeholder="پیامت را بنویس..." disabled>
     <button id="sendBtn" disabled>ارسال</button>
    </div>
@@ -154,6 +160,14 @@ let recoveryEventSeen=false;
 let recoveryProcessing=false;
 let confirmedUser=null;
 let sendingMessage=false;
+
+/* متغیرهای ضبط ویس */
+let mediaRecorder=null;
+let microphoneStream=null;
+let audioChunks=[];
+let recordedAudioFile=null;
+let voiceHoldActive=false;
+let voiceStarting=false;
 
 function status(s){
  $("status").textContent=s;
@@ -463,6 +477,7 @@ async function loadUsers(){
    $("messageInput").disabled=false;
    $("sendBtn").disabled=false;
    $("fileInput").disabled=false;
+   $("voiceBtn").disabled=false;
    await loadUsers();
    await loadMessages();
   };
@@ -503,26 +518,36 @@ async function loadMessages(){
   const el=document.createElement("div");
   el.className="msg"+(m.sender_id===currentUser.id?" mine":"");
 
-  if(m.content&&m.content.trim()){
-   const content=document.createElement("div");
-   content.textContent=m.content;
-   el.appendChild(content);
+  if(m.message_type==="audio"){
+   const label=document.createElement("div");
+   label.textContent="🎙️ پیام صوتی";
+   el.appendChild(label);
+  }else if(m.message_type==="image"){
+   if(m.content&&m.content.trim()){
+    const content=document.createElement("div");
+    content.textContent=m.content;
+    el.appendChild(content);
+   }
   }else if(m.media_url){
    const content=document.createElement("div");
    content.textContent="📎 فایل";
-   content.style.marginBottom="8px";
+   el.appendChild(content);
+  }else if(m.content&&m.content.trim()){
+   const content=document.createElement("div");
+   content.textContent=m.content;
    el.appendChild(content);
   }
 
   if(m.media_url){
    const isImage=m.message_type==="image";
+   const isAudio=m.message_type==="audio";
 
    const {data:fileData,error:fileError}=await db.storage
     .from("chat-media")
     .createSignedUrl(
      m.media_url,
      3600,
-     isImage?{}:{download:true}
+     (!isImage&&!isAudio)?{download:true}:{}
     );
 
    if(!fileError&&fileData?.signedUrl){
@@ -532,6 +557,13 @@ async function loadMessages(){
      img.alt="تصویر ارسال‌شده";
      img.loading="lazy";
      el.appendChild(img);
+    }else if(isAudio){
+     const audio=document.createElement("audio");
+     audio.controls=true;
+     audio.preload="none";
+     audio.src=fileData.signedUrl;
+     audio.style.width="min(280px,100%)";
+     el.appendChild(audio);
     }else{
      const link=document.createElement("a");
      link.href=fileData.signedUrl;
@@ -578,16 +610,173 @@ async function uploadFile(file){
  return path;
 }
 
-/* ارسال پیام - اصلاح‌شده */
+/* شروع ضبط ویس */
+async function startVoiceRecording(e){
+ if(e)e.preventDefault();
+ if(voiceHoldActive||voiceStarting||mediaRecorder)return;
+ if(!currentUser||!selectedUser){
+  status("ابتدا یک کاربر انتخاب کن.");
+  return;
+ }
+ if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
+  status("مرورگر از ضبط صدا پشتیبانی نمی‌کند.");
+  return;
+ }
+
+ voiceHoldActive=true;
+ voiceStarting=true;
+ recordedAudioFile=null;
+ $("fileInput").value="";
+ $("voiceBtn").classList.add("recording");
+ $("voiceBtn").textContent="🔴";
+ $("sendBtn").disabled=true;
+ $("fileInput").disabled=true;
+ $("messageInput").disabled=true;
+ status("در حال آماده‌سازی میکروفون... دکمه را نگه دار.");
+
+ try{
+  microphoneStream=await navigator.mediaDevices.getUserMedia({audio:true});
+
+  /* اگر کاربر قبل از آماده‌شدن میکروفون دکمه را رها کرده باشد */
+  if(!voiceHoldActive){
+   microphoneStream.getTracks().forEach(track=>track.stop());
+   microphoneStream=null;
+   voiceStarting=false;
+   resetVoiceButton();
+   return;
+  }
+
+  let mimeType="";
+  const mimeOptions=[
+   "audio/webm;codecs=opus",
+   "audio/webm",
+   "audio/mp4"
+  ];
+
+  for(const type of mimeOptions){
+   if(MediaRecorder.isTypeSupported(type)){
+    mimeType=type;
+    break;
+   }
+  }
+
+  mediaRecorder=mimeType
+   ?new MediaRecorder(microphoneStream,{mimeType})
+   :new MediaRecorder(microphoneStream);
+
+  audioChunks=[];
+
+  mediaRecorder.ondataavailable=event=>{
+   if(event.data&&event.data.size>0){
+    audioChunks.push(event.data);
+   }
+  };
+
+  mediaRecorder.onstop=()=>{
+   const actualType=mediaRecorder?.mimeType||mimeType||"audio/webm";
+   const blob=new Blob(audioChunks,{type:actualType});
+
+   if(blob.size>10*1024*1024){
+    recordedAudioFile=null;
+    status("حجم ویس بیشتر از ۱۰ مگابایت است. کوتاه‌تر ضبط کن.");
+   }else if(blob.size===0){
+    recordedAudioFile=null;
+    status("صدایی ضبط نشد. دوباره امتحان کن.");
+   }else{
+    const extension=actualType.includes("mp4")?"m4a":"webm";
+    recordedAudioFile=new File(
+     [blob],
+     "voice_"+Date.now()+"."+extension,
+     {type:actualType}
+    );
+    status("ضبط ویس تمام شد 🎙️ حالا روی ارسال بزن.");
+   }
+
+   audioChunks=[];
+   if(microphoneStream){
+    microphoneStream.getTracks().forEach(track=>track.stop());
+    microphoneStream=null;
+   }
+
+   mediaRecorder=null;
+   resetVoiceButton();
+  };
+
+  mediaRecorder.start();
+  voiceStarting=false;
+  status("🔴 در حال ضبط... برای پایان، دکمه را رها کن.");
+
+ }catch(error){
+  console.error(error);
+  voiceHoldActive=false;
+  voiceStarting=false;
+
+  if(microphoneStream){
+   microphoneStream.getTracks().forEach(track=>track.stop());
+   microphoneStream=null;
+  }
+
+  mediaRecorder=null;
+  resetVoiceButton();
+
+  if(error.name==="NotAllowedError"){
+   status("اجازه استفاده از میکروفون داده نشد. مجوز میکروفون مرورگر را فعال کن.");
+  }else{
+   status("خطا در ضبط صدا: "+error.message);
+  }
+ }
+}
+
+/* توقف ضبط با رهاکردن دکمه */
+function stopVoiceRecording(e){
+ if(e)e.preventDefault();
+ voiceHoldActive=false;
+
+ if(mediaRecorder&&mediaRecorder.state==="recording"){
+  status("در حال آماده‌سازی ویس...");
+  mediaRecorder.stop();
+ }else if(!voiceStarting){
+  resetVoiceButton();
+ }
+}
+
+function resetVoiceButton(){
+ $("voiceBtn").classList.remove("recording");
+ $("voiceBtn").textContent="🎙️";
+ $("voiceBtn").disabled=!selectedUser;
+ $("sendBtn").disabled=!selectedUser;
+ $("fileInput").disabled=!selectedUser;
+ $("messageInput").disabled=!selectedUser;
+}
+
+/* کنترل نگه‌داشتن و رهاکردن دکمه میکروفون */
+$("voiceBtn").addEventListener("pointerdown",async e=>{
+ if(e.button!==undefined&&e.button!==0)return;
+ try{$("voiceBtn").setPointerCapture(e.pointerId)}catch(_){}
+ await startVoiceRecording(e);
+});
+
+$("voiceBtn").addEventListener("pointerup",stopVoiceRecording);
+$("voiceBtn").addEventListener("pointercancel",stopVoiceRecording);
+$("voiceBtn").addEventListener("contextmenu",e=>e.preventDefault());
+
+/* ارسال پیام متنی، فایل یا ویس */
 async function sendMessage(){
  if(sendingMessage)return;
  if(!selectedUser||!currentUser)return;
 
+ if(mediaRecorder&&mediaRecorder.state==="recording"){
+  status("ابتدا ضبط ویس را تمام کن.");
+  return;
+ }
+
  const content=$("messageInput").value.trim();
- const file=$("fileInput").files[0];
+ const selectedFile=$("fileInput").files[0];
+ const file=selectedFile||recordedAudioFile;
+ const isRecordedAudio=!selectedFile&&!!recordedAudioFile;
 
  if(!content&&!file){
-  status("متن پیام یا یک فایل انتخاب کن.");
+  status("متن پیام، فایل یا ویس انتخاب کن.");
   return;
  }
 
@@ -595,6 +784,7 @@ async function sendMessage(){
  $("sendBtn").disabled=true;
  $("fileInput").disabled=true;
  $("messageInput").disabled=true;
+ $("voiceBtn").disabled=true;
 
  let uploadedFilePath=null;
 
@@ -603,17 +793,21 @@ async function sendMessage(){
   let messageType="text";
 
   if(file){
-   status("در حال آپلود فایل...");
+   status(isRecordedAudio?"در حال آپلود ویس...":"در حال آپلود فایل...");
    mediaUrl=await uploadFile(file);
    uploadedFilePath=mediaUrl;
-   messageType=file.type.startsWith("image/")?"image":"file";
+
+   if(isRecordedAudio){
+    messageType="audio";
+   }else{
+    messageType=file.type.startsWith("image/")?"image":
+     file.type.startsWith("audio/")?"audio":"file";
+   }
   }
 
-  /*
-   * اگر متن خالی باشد، نام فایل به‌عنوان متن پیام ذخیره می‌شود.
-   * بنابراین حتی ارسال فایل بدون متن نیز با content خالی انجام نمی‌شود.
-   */
-  const finalContent=content || (file ? "📎 فایل" : "");
+  const finalContent=content||
+   (messageType==="audio"?"🎙️ پیام صوتی":
+    file?"📎 فایل":"");
 
   status("در حال ارسال پیام...");
 
@@ -631,6 +825,7 @@ async function sendMessage(){
 
   $("messageInput").value="";
   $("fileInput").value="";
+  recordedAudioFile=null;
   $("messages").dataset.signature="";
 
   await loadMessages();
@@ -649,7 +844,6 @@ async function sendMessage(){
  }catch(error){
   console.error(error);
 
-  /* اگر آپلود انجام شده ولی ثبت پیام شکست خورده، فایل اضافی پاک شود */
   if(uploadedFilePath){
    try{
     await db.storage.from("chat-media").remove([uploadedFilePath]);
@@ -665,6 +859,7 @@ async function sendMessage(){
   $("sendBtn").disabled=!selectedUser;
   $("fileInput").disabled=!selectedUser;
   $("messageInput").disabled=!selectedUser;
+  $("voiceBtn").disabled=!selectedUser;
  }
 }
 
@@ -783,12 +978,15 @@ $("messageInput").addEventListener("keydown",e=>{
 $("fileInput").addEventListener("change",()=>{
  const file=$("fileInput").files[0];
  if(file){
+  recordedAudioFile=null;
+
   if(file.size>10*1024*1024){
    status("حجم فایل نباید بیشتر از ۱۰ مگابایت باشد.");
    $("fileInput").value="";
    return;
   }
-  status("فایل انتخاب شد: "+file.name+"؛ حالا روی ارسال بزن.");
+
+  status("فایل انتخاب شد؛ حالا روی ارسال بزن.");
  }
 });
 
@@ -796,6 +994,17 @@ $("fileInput").addEventListener("change",()=>{
 $("logout").onclick=async()=>{
  if(refreshTimer)clearInterval(refreshTimer);
  refreshTimer=null;
+
+ if(mediaRecorder&&mediaRecorder.state==="recording"){
+  try{mediaRecorder.stop()}catch(_){}
+ }
+ voiceHoldActive=false;
+ recordedAudioFile=null;
+
+ if(microphoneStream){
+  microphoneStream.getTracks().forEach(track=>track.stop());
+  microphoneStream=null;
+ }
 
  try{
   const {error}=await db.auth.signOut();
@@ -814,6 +1023,7 @@ $("logout").onclick=async()=>{
  $("messageInput").disabled=true;
  $("sendBtn").disabled=true;
  $("fileInput").disabled=true;
+ $("voiceBtn").disabled=true;
  $("notifyBtn").textContent="🔔 فعال‌سازی اعلان";
  $("notifyBtn").style.background="#344b6b";
 
