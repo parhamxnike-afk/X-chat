@@ -144,7 +144,7 @@ let isPasswordRecovery=false,recoverySessionReady=false,recoveryEventSeen=false,
 let confirmedUser=null,sendingMessage=false;
 let mediaRecorder=null,microphoneStream=null,audioChunks=[],recordedAudioFile=null;
 let voiceHoldActive=false,voiceStarting=false;
-const activeAudioUrls=new Set();
+let messageLoadToken=0;
 
 function status(s){$("status").textContent=s}
 function hasRecoveryMarker(){
@@ -271,105 +271,136 @@ async function loadUsers(){
   el.onclick=async()=>{
    selectedUser=user;$("chatTitle").textContent="چت با "+user.username;
    $("messageInput").disabled=false;$("sendBtn").disabled=false;$("fileInput").disabled=false;$("voiceBtn").disabled=false;
-   await loadUsers();$("messages").dataset.signature="";await loadMessages();
+   await loadUsers();
+   $("messages").dataset.signature="";
+   await loadMessages();
   };
   $("users").appendChild(el);
  });
 }
 
-/* بارگذاری پیام‌ها و اصلاح آدرس پخش ویس */
+/* نسخه اصلاح‌شده پلیرها:
+   برای هر پیام پلیر مستقل ساخته می‌شود.
+   فایل صوتی با لینک امضاشده مستقیم پخش می‌شود.
+   دیگر Blob URLهای قبلی آزاد نمی‌شوند و پلیرها به هم وابسته نیستند. */
 async function loadMessages(){
  if(!selectedUser||!currentUser)return;
+
+ const loadToken=++messageLoadToken;
  const box=$("messages"),a=currentUser.id,b=selectedUser.id;
- const {data,error}=await db.from("messages").select("id,sender_id,receiver_id,content,created_at,message_type,media_url")
+
+ const {data,error}=await db.from("messages")
+  .select("id,sender_id,receiver_id,content,created_at,message_type,media_url")
   .or(`and(sender_id.eq.${a},receiver_id.eq.${b}),and(sender_id.eq.${b},receiver_id.eq.${a})`)
-  .order("created_at",{ascending:true}).limit(200);
+  .order("created_at",{ascending:true})
+  .limit(200);
+
+ if(loadToken!==messageLoadToken)return;
+
  if(error){status("خطا در دریافت پیام‌ها: "+error.message);return}
+
  const messages=data||[];
  const signature=b+":"+JSON.stringify(messages.map(m=>[m.id,m.content,m.media_url,m.message_type,m.created_at]));
  if(box.dataset.signature===signature)return;
 
  const wasAtBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
-
- /* ابتدا آدرس‌های صوتی قبلی آزاد می‌شوند، نه آدرس‌های جدید */
- for(const url of activeAudioUrls){URL.revokeObjectURL(url)}
- activeAudioUrls.clear();
-
  const fragment=document.createDocumentFragment();
 
  for(const m of messages){
-  const el=document.createElement("div");el.className="msg"+(m.sender_id===currentUser.id?" mine":"");
+  if(loadToken!==messageLoadToken)return;
+
+  const el=document.createElement("div");
+  el.className="msg"+(m.sender_id===currentUser.id?" mine":"");
+
   const path=(m.media_url||"").toLowerCase();
   const audioExt=/\.(webm|m4a|mp3|wav|ogg|aac|mp4)(\?|$)/i.test(path);
-  const isAudio=m.message_type==="audio"||audioExt,isImage=m.message_type==="image";
+  const isAudio=m.message_type==="audio"||audioExt;
+  const isImage=m.message_type==="image";
 
   if(isAudio){
-   const label=document.createElement("div");label.textContent="🎙️ پیام صوتی";el.appendChild(label);
+   const label=document.createElement("div");
+   label.textContent="🎙️ پیام صوتی";
+   el.appendChild(label);
   }else if(isImage){
-   if(m.content?.trim()){const c=document.createElement("div");c.textContent=m.content;el.appendChild(c)}
+   if(m.content?.trim()){
+    const c=document.createElement("div");
+    c.textContent=m.content;
+    el.appendChild(c);
+   }
   }else if(m.media_url){
-   const c=document.createElement("div");c.textContent="📎 فایل";el.appendChild(c);
+   const c=document.createElement("div");
+   c.textContent="📎 فایل";
+   el.appendChild(c);
   }else if(m.content?.trim()){
-   const c=document.createElement("div");c.textContent=m.content;el.appendChild(c);
+   const c=document.createElement("div");
+   c.textContent=m.content;
+   el.appendChild(c);
   }
 
   if(m.media_url){
-   const {data:fileData,error:fileError}=await db.storage.from("chat-media").createSignedUrl(m.media_url,3600);
+   const {data:fileData,error:fileError}=await db.storage
+    .from("chat-media")
+    .createSignedUrl(m.media_url,3600);
+
+   if(loadToken!==messageLoadToken)return;
+
    if(!fileError&&fileData?.signedUrl){
     if(isImage){
-     const img=document.createElement("img");img.src=fileData.signedUrl;img.alt="تصویر ارسال‌شده";img.loading="lazy";el.appendChild(img);
+     const img=document.createElement("img");
+     img.src=fileData.signedUrl;
+     img.alt="تصویر ارسال‌شده";
+     img.loading="lazy";
+     el.appendChild(img);
     }else if(isAudio){
      const audio=document.createElement("audio");
-     audio.controls=true;audio.preload="metadata";audio.setAttribute("playsinline","");
-     audio.setAttribute("controlsList","nodownload");audio.style.width="min(280px,100%)";
-     const note=document.createElement("div");note.textContent="در حال آماده‌سازی ویس...";note.style.cssText="font-size:11px;color:#a9bdd7;margin-top:6px";
-     el.appendChild(audio);el.appendChild(note);
+     audio.controls=true;
+     audio.preload="metadata";
+     audio.setAttribute("playsinline","");
+     audio.setAttribute("controlsList","nodownload");
+     audio.style.width="min(280px,100%)";
 
-     try{
-      const response=await fetch(fileData.signedUrl,{method:"GET",cache:"no-store"});
-      if(!response.ok)throw new Error("دریافت فایل صوتی ناموفق بود ("+response.status+")");
-      const sourceBlob=await response.blob();
-      if(!sourceBlob.size)throw new Error("فایل صوتی خالی است");
+     // لینک اختصاصی و مستقل برای همین پلیر
+     audio.src=fileData.signedUrl;
 
-      let type=sourceBlob.type||"";
-      if(!type.startsWith("audio/")){
-       if(path.endsWith(".m4a")||path.endsWith(".mp4"))type="audio/mp4";
-       else if(path.endsWith(".mp3"))type="audio/mpeg";
-       else if(path.endsWith(".wav"))type="audio/wav";
-       else if(path.endsWith(".ogg"))type="audio/ogg";
-       else type="audio/webm";
-      }
+     const note=document.createElement("div");
+     note.textContent="🎙️ ویس آماده پخش است";
+     note.style.cssText="font-size:11px;color:#a9bdd7;margin-top:6px";
 
-      const playableBlob=new Blob([sourceBlob],{type});
-      const objectUrl=URL.createObjectURL(playableBlob);
-      activeAudioUrls.add(objectUrl);
-      audio.src=objectUrl;
-      audio.load();
+     audio.addEventListener("canplay",()=>note.remove(),{once:true});
+     audio.addEventListener("error",()=>{
+      note.textContent="پخش این ویس ممکن نیست.";
+      console.error("Audio playback error:",audio.error,m.media_url);
+     });
 
-      audio.addEventListener("loadedmetadata",()=>{note.textContent="ویس آماده پخش است 🎙️"},{once:true});
-      audio.addEventListener("canplay",()=>{note.remove()},{once:true});
-      audio.addEventListener("error",()=>{
-       note.textContent="مرورگر نتوانست این فرمت صوتی را پخش کند.";
-       console.error("Audio element error",audio.error,m.media_url,type);
-      });
-     }catch(e){
-      console.error("Audio fetch error:",e);
-      note.textContent="خطا در دریافت ویس: "+e.message;
-     }
+     el.appendChild(audio);
+     el.appendChild(note);
     }else{
-     const link=document.createElement("a");link.href=fileData.signedUrl;link.target="_blank";link.rel="noopener noreferrer";link.className="file-link";link.textContent="📎 دریافت فایل";el.appendChild(link);
+     const link=document.createElement("a");
+     link.href=fileData.signedUrl;
+     link.target="_blank";
+     link.rel="noopener noreferrer";
+     link.className="file-link";
+     link.textContent="📎 دریافت فایل";
+     el.appendChild(link);
     }
    }else{
-    const t=document.createElement("div");t.textContent="فایل در دسترس نیست.";el.appendChild(t);
+    const t=document.createElement("div");
+    t.textContent="فایل در دسترس نیست.";
+    el.appendChild(t);
    }
   }
 
-  const time=document.createElement("time");time.textContent=new Date(m.created_at).toLocaleString("fa-IR");
-  el.appendChild(time);fragment.appendChild(el);
+  const time=document.createElement("time");
+  time.textContent=new Date(m.created_at).toLocaleString("fa-IR");
+  el.appendChild(time);
+  fragment.appendChild(el);
  }
+
+ if(loadToken!==messageLoadToken)return;
 
  box.replaceChildren(fragment);
  box.dataset.signature=signature;
+
  if(wasAtBottom)box.scrollTop=box.scrollHeight;
 }
 
@@ -441,7 +472,6 @@ async function startVoiceRecording(e){
    voiceHoldActive=false;
    resetVoiceButton();
 
-   /* ارسال خودکار بلافاصله پس از رها کردن دکمه */
    if(recordedAudioFile){
     status("ویس ضبط شد؛ در حال ارسال برای مخاطب...");
     sendMessage();
@@ -469,11 +499,9 @@ async function startVoiceRecording(e){
  }
 }
 
-/* رها کردن دکمه = توقف ضبط = ارسال خودکار */
 function stopVoiceRecording(e){
  if(e)e.preventDefault();
  if(!voiceHoldActive&&!voiceStarting)return;
-
  voiceHoldActive=false;
 
  if(mediaRecorder&&mediaRecorder.state==="recording"){
@@ -493,7 +521,6 @@ function resetVoiceButton(){
  $("messageInput").disabled=!selectedUser||sendingMessage;
 }
 
-/* کنترل دکمه ضبط برای موبایل و کامپیوتر */
 $("voiceBtn").addEventListener("pointerdown",async e=>{
  if(e.button!==undefined&&e.button!==0)return;
  e.preventDefault();
@@ -685,6 +712,7 @@ $("fileInput").addEventListener("change",()=>{
 $("logout").onclick=async()=>{
  if(refreshTimer)clearInterval(refreshTimer);
  refreshTimer=null;
+ messageLoadToken++;
 
  if(mediaRecorder&&mediaRecorder.state==="recording"){
   try{mediaRecorder.stop()}catch(_){}
@@ -697,9 +725,6 @@ $("logout").onclick=async()=>{
   microphoneStream.getTracks().forEach(t=>t.stop());
   microphoneStream=null;
  }
-
- for(const url of activeAudioUrls){URL.revokeObjectURL(url)}
- activeAudioUrls.clear();
 
  try{
   const {error}=await db.auth.signOut();
