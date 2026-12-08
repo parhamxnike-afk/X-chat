@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -66,13 +65,9 @@ header{padding:13px}
 </style>
 </head>
 <body>
-
 <div class="app">
 <header>
- <div>
-  <div class="logo">✦ X CHAT</div>
-  <div class="small">پیام‌رسان خصوصی</div>
- </div>
+ <div><div class="logo">✦ X CHAT</div><div class="small">پیام‌رسان خصوصی</div></div>
  <div class="header-buttons">
   <button id="notifyBtn" style="background:#344b6b">🔔 فعال‌سازی اعلان</button>
   <button id="logout" style="display:none">خروج</button>
@@ -89,7 +84,6 @@ header{padding:13px}
   <button id="login" style="background:#344b6b">ورود</button>
   <button id="forgotPassword" class="forgot-btn">🔑 رمز عبورم را فراموش کردم</button>
  </div>
-
  <div id="forgotArea">
   <h2>🔑 فراموشی رمز عبور</h2>
   <p class="auth-subtitle">ایمیل حساب خود را وارد کن تا لینک بازیابی رمز برایت ارسال شود.</p>
@@ -97,7 +91,6 @@ header{padding:13px}
   <button id="sendRecovery">ارسال لینک بازیابی</button>
   <button id="backToLogin" class="back-btn">← بازگشت به ورود</button>
  </div>
-
  <div id="resetArea">
   <h2>🔐 تعیین رمز جدید</h2>
   <p class="auth-subtitle">رمز عبور جدید خودت را وارد کن.</p>
@@ -106,14 +99,12 @@ header{padding:13px}
   <button id="saveNewPassword">ذخیره رمز جدید</button>
   <button id="cancelRecovery" class="back-btn">← بازگشت به ورود</button>
  </div>
-
  <div id="status">برای شروع ثبت‌نام کن یا وارد شو.</div>
 </section>
 
 <section id="successArea">
  <div class="success-card">
-  <div class="success-brand">✦ X CHAT</div>
-  <div class="success-icon">✓</div>
+  <div class="success-brand">✦ X CHAT</div><div class="success-icon">✓</div>
   <h2>حساب شما ثبت شد!</h2>
   <p>ایمیل شما با موفقیت تأیید شد.<br>حساب کاربری شما آماده استفاده است.</p>
   <button id="enterChat">ورود به X Chat</button>
@@ -123,10 +114,7 @@ header{padding:13px}
 
 <section id="appArea">
  <div class="layout">
-  <aside class="sidebar">
-   <h3>👥 کاربران</h3>
-   <div id="users"></div>
-  </aside>
+  <aside class="sidebar"><h3>👥 کاربران</h3><div id="users"></div></aside>
   <main class="chat">
    <div class="chat-title" id="chatTitle">یک کاربر انتخاب کن</div>
    <div id="messages"></div>
@@ -147,923 +135,378 @@ const SUPABASE_URL="https://rxjmnlivdtivpknzwwcq.supabase.co";
 const SUPABASE_KEY="sb_publishable_DhuXIk2DxDopcgbggz0RDw_qnCHu0aw";
 const VAPID_PUBLIC_KEY="BCezDQplrOU_SQHHuoGCub3Krmf7BkI6HYJAGVNI5EMuEYm6QelWLnTLaVeNuqWk1cJVcb3MXtMulGadoRz6RdA";
 const SITE_URL="https://parhamxnike-afk.github.io/X-chat/";
-
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=id=>document.getElementById(id);
 
-let currentUser=null;
-let selectedUser=null;
-let refreshTimer=null;
-let isPasswordRecovery=false;
-let recoverySessionReady=false;
-let recoveryEventSeen=false;
-let recoveryProcessing=false;
-let confirmedUser=null;
-let sendingMessage=false;
+let currentUser=null,selectedUser=null,refreshTimer=null;
+let isPasswordRecovery=false,recoverySessionReady=false,recoveryEventSeen=false,recoveryProcessing=false;
+let confirmedUser=null,sendingMessage=false;
+let mediaRecorder=null,microphoneStream=null,audioChunks=[],recordedAudioFile=null;
+let voiceHoldActive=false,voiceStarting=false;
+const activeAudioUrls=new Set();
 
-/* متغیرهای ضبط ویس */
-let mediaRecorder=null;
-let microphoneStream=null;
-let audioChunks=[];
-let recordedAudioFile=null;
-let voiceHoldActive=false;
-let voiceStarting=false;
-
-function status(s){
- $("status").textContent=s;
-}
-
+function status(s){$("status").textContent=s}
 function hasRecoveryMarker(){
- const query=new URLSearchParams(location.search);
- const hash=new URLSearchParams(location.hash.replace(/^#/,""));
- return query.get("type")==="recovery" || hash.get("type")==="recovery";
+ const q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.replace(/^#/,""));
+ return q.get("type")==="recovery"||h.get("type")==="recovery";
 }
-
 function hasEmailConfirmationMarker(){
- const query=new URLSearchParams(location.search);
- const hash=new URLSearchParams(location.hash.replace(/^#/,""));
+ const q=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.replace(/^#/,""));
  if(hasRecoveryMarker())return false;
- return query.has("code") || (hash.has("access_token") && hash.get("type")!=="recovery");
+ return q.has("code")||(h.has("access_token")&&h.get("type")!=="recovery");
 }
-
 function showAuthScreen(screen="authForm"){
- $("authArea").style.display="block";
- $("appArea").style.display="none";
- $("successArea").style.display="none";
+ $("authArea").style.display="block";$("appArea").style.display="none";$("successArea").style.display="none";
  $("authForm").style.display=screen==="authForm"?"block":"none";
  $("forgotArea").style.display=screen==="forgotArea"?"block":"none";
  $("resetArea").style.display=screen==="resetArea"?"block":"none";
  $("logout").style.display="none";
 }
-
 function showApp(){
- $("authArea").style.display="none";
- $("successArea").style.display="none";
- $("appArea").style.display="block";
- $("logout").style.display="block";
+ $("authArea").style.display="none";$("successArea").style.display="none";
+ $("appArea").style.display="block";$("logout").style.display="block";
 }
-
 function showSuccessScreen(user){
- confirmedUser=user;
- $("authArea").style.display="none";
- $("appArea").style.display="none";
- $("successArea").style.display="block";
- $("logout").style.display="none";
+ confirmedUser=user;$("authArea").style.display="none";$("appArea").style.display="none";
+ $("successArea").style.display="block";$("logout").style.display="none";
  history.replaceState({},document.title,location.pathname);
 }
-
 function showRecoveryForm(){
- isPasswordRecovery=true;
- recoverySessionReady=true;
- recoveryEventSeen=true;
- showAuthScreen("resetArea");
- status("لینک بازیابی تأیید شد. رمز جدیدت را وارد کن.");
+ isPasswordRecovery=true;recoverySessionReady=true;recoveryEventSeen=true;
+ showAuthScreen("resetArea");status("لینک بازیابی تأیید شد. رمز جدیدت را وارد کن.");
 }
-
 db.auth.onAuthStateChange((event,session)=>{
- if(event==="PASSWORD_RECOVERY" && session){
-  showRecoveryForm();
-  return;
- }
- if(event==="SIGNED_IN" && session && !isPasswordRecovery){
-  if(hasEmailConfirmationMarker()){
-   showSuccessScreen(session.user);
-  }
- }
+ if(event==="PASSWORD_RECOVERY"&&session){showRecoveryForm();return}
+ if(event==="SIGNED_IN"&&session&&!isPasswordRecovery&&hasEmailConfirmationMarker())showSuccessScreen(session.user);
 });
-
 $("enterChat").onclick=async()=>{
- if(!confirmedUser){
-  showAuthScreen("authForm");
-  status("لطفاً با ایمیل و رمز عبورت وارد شو.");
-  return;
- }
- $("enterChat").disabled=true;
- $("enterChat").textContent="در حال ورود...";
- try{
-  await startApp(confirmedUser);
-  confirmedUser=null;
- }catch(error){
-  console.error(error);
-  showAuthScreen("authForm");
-  status("خطا در ورود: "+error.message);
- }finally{
-  $("enterChat").disabled=false;
-  $("enterChat").textContent="ورود به X Chat";
- }
+ if(!confirmedUser){showAuthScreen("authForm");status("لطفاً با ایمیل و رمز عبورت وارد شو.");return}
+ $("enterChat").disabled=true;$("enterChat").textContent="در حال ورود...";
+ try{await startApp(confirmedUser);confirmedUser=null}
+ catch(error){console.error(error);showAuthScreen("authForm");status("خطا در ورود: "+error.message)}
+ finally{$("enterChat").disabled=false;$("enterChat").textContent="ورود به X Chat"}
 };
-
-$("forgotPassword").onclick=()=>{
- $("recoveryEmail").value=$("email").value.trim();
- showAuthScreen("forgotArea");
- status("ایمیل حساب خود را وارد کن.");
-};
-
-$("backToLogin").onclick=()=>{
- showAuthScreen("authForm");
- status("برای ورود، ایمیل و رمز عبورت را وارد کن.");
-};
-
+$("forgotPassword").onclick=()=>{$("recoveryEmail").value=$("email").value.trim();showAuthScreen("forgotArea");status("ایمیل حساب خود را وارد کن.")};
+$("backToLogin").onclick=()=>{showAuthScreen("authForm");status("برای ورود، ایمیل و رمز عبورت را وارد کن.")};
 $("sendRecovery").onclick=async()=>{
- const email=$("recoveryEmail").value.trim();
- if(!email){
-  status("ابتدا آدرس ایمیل را وارد کن.");
-  $("recoveryEmail").focus();
-  return;
- }
- $("sendRecovery").disabled=true;
- status("در حال ارسال لینک بازیابی...");
- try{
-  const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:SITE_URL});
-  if(error)throw error;
-  status("اگر این ایمیل ثبت شده باشد، لینک بازیابی ارسال می‌شود. صندوق ورودی و Spam را بررسی کن.");
- }catch(error){
-  console.error(error);
-  status("خطا در ارسال ایمیل: "+error.message);
- }finally{
-  $("sendRecovery").disabled=false;
- }
+ const email=$("recoveryEmail").value.trim();if(!email){status("ابتدا آدرس ایمیل را وارد کن.");$("recoveryEmail").focus();return}
+ $("sendRecovery").disabled=true;status("در حال ارسال لینک بازیابی...");
+ try{const {error}=await db.auth.resetPasswordForEmail(email,{redirectTo:SITE_URL});if(error)throw error;
+ status("اگر این ایمیل ثبت شده باشد، لینک بازیابی ارسال می‌شود. صندوق ورودی و Spam را بررسی کن.")}
+ catch(error){console.error(error);status("خطا در ارسال ایمیل: "+error.message)}
+ finally{$("sendRecovery").disabled=false}
 };
-
 $("saveNewPassword").onclick=async()=>{
  if(recoveryProcessing)return;
- const password=$("newPassword").value;
- const confirm=$("confirmPassword").value;
-
- if(!isPasswordRecovery || !recoveryEventSeen || !recoverySessionReady){
-  status("نشست بازیابی معتبر نیست. دوباره درخواست بازیابی بده.");
-  return;
- }
- if(password.length<6){
-  status("رمز عبور باید حداقل ۶ کاراکتر باشد.");
-  return;
- }
- if(password!==confirm){
-  status("دو رمز عبور با هم مطابقت ندارند.");
-  return;
- }
-
- recoveryProcessing=true;
- $("saveNewPassword").disabled=true;
- status("در حال بررسی لینک بازیابی...");
-
+ const password=$("newPassword").value,confirm=$("confirmPassword").value;
+ if(!isPasswordRecovery||!recoveryEventSeen||!recoverySessionReady){status("نشست بازیابی معتبر نیست. دوباره درخواست بازیابی بده.");return}
+ if(password.length<6){status("رمز عبور باید حداقل ۶ کاراکتر باشد.");return}
+ if(password!==confirm){status("دو رمز عبور با هم مطابقت ندارند.");return}
+ recoveryProcessing=true;$("saveNewPassword").disabled=true;status("در حال بررسی لینک بازیابی...");
  try{
-  const {data,error:sessionError}=await db.auth.getSession();
-  if(sessionError)throw sessionError;
+  const {data,error:sessionError}=await db.auth.getSession();if(sessionError)throw sessionError;
   if(!data.session)throw new Error("لینک بازیابی منقضی شده است. دوباره درخواست بده.");
-
   status("در حال تغییر رمز عبور...");
-  const {error}=await db.auth.updateUser({password});
-  if(error)throw error;
-
-  await db.auth.signOut();
-  isPasswordRecovery=false;
-  recoverySessionReady=false;
-  recoveryEventSeen=false;
-  currentUser=null;
-  selectedUser=null;
-  $("newPassword").value="";
-  $("confirmPassword").value="";
-  history.replaceState({},document.title,location.pathname);
-  showAuthScreen("authForm");
+  const {error}=await db.auth.updateUser({password});if(error)throw error;
+  await db.auth.signOut();isPasswordRecovery=false;recoverySessionReady=false;recoveryEventSeen=false;
+  currentUser=null;selectedUser=null;$("newPassword").value="";$("confirmPassword").value="";
+  history.replaceState({},document.title,location.pathname);showAuthScreen("authForm");
   status("✅ رمز عبور با موفقیت تغییر کرد. حالا با رمز جدید وارد شو.");
- }catch(error){
-  console.error(error);
-  status("خطا در تغییر رمز: "+error.message);
- }finally{
-  recoveryProcessing=false;
-  $("saveNewPassword").disabled=false;
- }
+ }catch(error){console.error(error);status("خطا در تغییر رمز: "+error.message)}
+ finally{recoveryProcessing=false;$("saveNewPassword").disabled=false}
 };
-
 $("cancelRecovery").onclick=async()=>{
- if(recoveryProcessing)return;
- if(isPasswordRecovery)await db.auth.signOut();
- isPasswordRecovery=false;
- recoverySessionReady=false;
- recoveryEventSeen=false;
- $("newPassword").value="";
- $("confirmPassword").value="";
- history.replaceState({},document.title,location.pathname);
- showAuthScreen("authForm");
- status("به صفحه ورود برگشتی.");
+ if(recoveryProcessing)return;if(isPasswordRecovery)await db.auth.signOut();
+ isPasswordRecovery=false;recoverySessionReady=false;recoveryEventSeen=false;
+ $("newPassword").value="";$("confirmPassword").value="";
+ history.replaceState({},document.title,location.pathname);showAuthScreen("authForm");status("به صفحه ورود برگشتی.");
 };
 
 function urlBase64ToUint8Array(value){
- const padding="=".repeat((4-value.length%4)%4);
- const base64=(value+padding).replace(/-/g,"+").replace(/_/g,"/");
+ const padding="=".repeat((4-value.length%4)%4),base64=(value+padding).replace(/-/g,"+").replace(/_/g,"/");
  return Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
 }
-
 async function registerServiceWorker(){
- if(!("serviceWorker" in navigator))throw new Error("Service Worker پشتیبانی نمی‌شود.");
- await navigator.serviceWorker.register("./service-worker.js");
- return await navigator.serviceWorker.ready;
+ if(!("serviceWorker"in navigator))throw new Error("Service Worker پشتیبانی نمی‌شود.");
+ await navigator.serviceWorker.register("./service-worker.js");return await navigator.serviceWorker.ready;
 }
-
 async function savePushSubscription(subscription){
- const {error}=await db.from("push_subscriptions").upsert({
-  user_id:currentUser.id,
-  subscription:subscription.toJSON()
- },{onConflict:"user_id,subscription"});
+ const {error}=await db.from("push_subscriptions").upsert({user_id:currentUser.id,subscription:subscription.toJSON()},{onConflict:"user_id,subscription"});
  if(error)throw error;
 }
-
 async function enableNotifications(){
- if(!currentUser){
-  alert("ابتدا وارد حساب شو.");
-  return;
- }
- if(!("Notification" in window)||!("PushManager" in window)){
-  alert("مرورگر از اعلان پشتیبانی نمی‌کند.");
-  return;
- }
- if(!window.isSecureContext){
-  alert("سایت باید با HTTPS باز شود.");
-  return;
- }
+ if(!currentUser){alert("ابتدا وارد حساب شو.");return}
+ if(!("Notification"in window)||!("PushManager"in window)){alert("مرورگر از اعلان پشتیبانی نمی‌کند.");return}
+ if(!window.isSecureContext){alert("سایت باید با HTTPS باز شود.");return}
  try{
-  $("notifyBtn").disabled=true;
-  const permission=await Notification.requestPermission();
-  if(permission!=="granted"){
-   status("مجوز اعلان داده نشد.");
-   return;
-  }
-  const registration=await registerServiceWorker();
-  let subscription=await registration.pushManager.getSubscription();
-  if(!subscription){
-   subscription=await registration.pushManager.subscribe({
-    userVisibleOnly:true,
-    applicationServerKey:urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
-   });
-  }
-  await savePushSubscription(subscription);
-  $("notifyBtn").textContent="🔔 اعلان فعال است";
-  $("notifyBtn").style.background="#167b55";
-  status("اعلان‌ها فعال شدند.");
- }catch(error){
-  console.error(error);
-  status("خطا در اعلان: "+error.message);
- }finally{
-  $("notifyBtn").disabled=false;
- }
+  $("notifyBtn").disabled=true;const permission=await Notification.requestPermission();
+  if(permission!=="granted"){status("مجوز اعلان داده نشد.");return}
+  const registration=await registerServiceWorker();let subscription=await registration.pushManager.getSubscription();
+  if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(VAPID_PUBLIC_KEY)});
+  await savePushSubscription(subscription);$("notifyBtn").textContent="🔔 اعلان فعال است";$("notifyBtn").style.background="#167b55";status("اعلان‌ها فعال شدند.");
+ }catch(error){console.error(error);status("خطا در اعلان: "+error.message)}
+ finally{$("notifyBtn").disabled=false}
 }
-
 $("notifyBtn").onclick=enableNotifications;
 
 async function ensureProfile(user){
  const emailName=(user.email||"user").split("@")[0];
- const preferred=(user.user_metadata?.username||emailName)
-  .trim()
-  .replace(/\s+/g,"_")
-  .slice(0,30) || "user";
-
- const {data:existing,error:checkError}=await db
-  .from("profiles")
-  .select("id")
-  .eq("id",user.id)
-  .maybeSingle();
-
- if(checkError)throw checkError;
- if(existing)return;
-
- const firstAttempt=await db.from("profiles").insert({
-  id:user.id,
-  username:preferred
- });
-
- if(!firstAttempt.error)return;
- if(firstAttempt.error.code!=="23505")throw firstAttempt.error;
-
- const cleanId=user.id.replace(/-/g,"");
- const alternative=preferred.slice(0,17)+"_"+cleanId.slice(0,12);
-
- const secondAttempt=await db.from("profiles").insert({
-  id:user.id,
-  username:alternative
- });
-
- if(!secondAttempt.error)return;
- if(secondAttempt.error.code!=="23505")throw secondAttempt.error;
-
- const finalAttempt=await db.from("profiles").insert({
-  id:user.id,
-  username:"user_"+cleanId
- });
-
- if(finalAttempt.error)throw finalAttempt.error;
+ const preferred=(user.user_metadata?.username||emailName).trim().replace(/\s+/g,"_").slice(0,30)||"user";
+ const {data:existing,error:checkError}=await db.from("profiles").select("id").eq("id",user.id).maybeSingle();
+ if(checkError)throw checkError;if(existing)return;
+ const first=await db.from("profiles").insert({id:user.id,username:preferred});if(!first.error)return;
+ if(first.error.code!=="23505")throw first.error;
+ const cleanId=user.id.replace(/-/g,""),alternative=preferred.slice(0,17)+"_"+cleanId.slice(0,12);
+ const second=await db.from("profiles").insert({id:user.id,username:alternative});if(!second.error)return;
+ if(second.error.code!=="23505")throw second.error;
+ const last=await db.from("profiles").insert({id:user.id,username:"user_"+cleanId});if(last.error)throw last.error;
 }
-
-/* دریافت کاربران */
 async function loadUsers(){
- const {data,error}=await db.from("profiles")
-  .select("id,username")
-  .neq("id",currentUser.id)
-  .order("username");
-
- if(error){
-  status("خطا در دریافت کاربران: "+error.message);
-  return;
- }
-
+ const {data,error}=await db.from("profiles").select("id,username").neq("id",currentUser.id).order("username");
+ if(error){status("خطا در دریافت کاربران: "+error.message);return}
  $("users").innerHTML="";
  (data||[]).forEach(user=>{
-  const el=document.createElement("div");
-  el.className="user"+(selectedUser?.id===user.id?" active":"");
-  el.textContent="👤 "+user.username;
-  el.onclick=async()=>{
-   selectedUser=user;
-   $("chatTitle").textContent="چت با "+user.username;
-   $("messageInput").disabled=false;
-   $("sendBtn").disabled=false;
-   $("fileInput").disabled=false;
-   $("voiceBtn").disabled=false;
-   await loadUsers();
-   await loadMessages();
-  };
+  const el=document.createElement("div");el.className="user"+(selectedUser?.id===user.id?" active":"");el.textContent="👤 "+user.username;
+  el.onclick=async()=>{selectedUser=user;$("chatTitle").textContent="چت با "+user.username;$("messageInput").disabled=false;$("sendBtn").disabled=false;$("fileInput").disabled=false;$("voiceBtn").disabled=false;await loadUsers();$("messages").dataset.signature="";await loadMessages()};
   $("users").appendChild(el);
  });
 }
 
-/* دریافت پیام‌ها */
+/* بارگذاری پیام‌ها و پخش ویس */
 async function loadMessages(){
  if(!selectedUser||!currentUser)return;
-
- const box=$("messages");
- const a=currentUser.id;
- const b=selectedUser.id;
-
- const {data,error}=await db.from("messages")
-  .select("id,sender_id,receiver_id,content,created_at,message_type,media_url")
+ const box=$("messages"),a=currentUser.id,b=selectedUser.id;
+ const {data,error}=await db.from("messages").select("id,sender_id,receiver_id,content,created_at,message_type,media_url")
   .or(`and(sender_id.eq.${a},receiver_id.eq.${b}),and(sender_id.eq.${b},receiver_id.eq.${a})`)
-  .order("created_at",{ascending:true})
-  .limit(200);
-
- if(error){
-  status("خطا در دریافت پیام‌ها: "+error.message);
-  return;
- }
-
+  .order("created_at",{ascending:true}).limit(200);
+ if(error){status("خطا در دریافت پیام‌ها: "+error.message);return}
  const messages=data||[];
- const signature=b+":"+JSON.stringify(messages.map(m=>[
-  m.id,m.content,m.media_url,m.message_type,m.created_at
- ]));
-
+ const signature=b+":"+JSON.stringify(messages.map(m=>[m.id,m.content,m.media_url,m.message_type,m.created_at]));
  if(box.dataset.signature===signature)return;
-
- const wasAtBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
- const fragment=document.createDocumentFragment();
+ const wasAtBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80,fragment=document.createDocumentFragment();
 
  for(const m of messages){
-  const el=document.createElement("div");
-  el.className="msg"+(m.sender_id===currentUser.id?" mine":"");
-
-  if(m.message_type==="audio"){
-   const label=document.createElement("div");
-   label.textContent="🎙️ پیام صوتی";
-   el.appendChild(label);
-  }else if(m.message_type==="image"){
-   if(m.content&&m.content.trim()){
-    const content=document.createElement("div");
-    content.textContent=m.content;
-    el.appendChild(content);
-   }
-  }else if(m.media_url){
-   const content=document.createElement("div");
-   content.textContent="📎 فایل";
-   el.appendChild(content);
-  }else if(m.content&&m.content.trim()){
-   const content=document.createElement("div");
-   content.textContent=m.content;
-   el.appendChild(content);
-  }
+  const el=document.createElement("div");el.className="msg"+(m.sender_id===currentUser.id?" mine":"");
+  const path=(m.media_url||"").toLowerCase();
+  const audioExt=/\.(webm|m4a|mp3|wav|ogg|aac|mp4)(\?|$)/i.test(path);
+  const isAudio=m.message_type==="audio"||audioExt,isImage=m.message_type==="image";
+  if(isAudio){const label=document.createElement("div");label.textContent="🎙️ پیام صوتی";el.appendChild(label)}
+  else if(isImage){if(m.content?.trim()){const c=document.createElement("div");c.textContent=m.content;el.appendChild(c)}}
+  else if(m.media_url){const c=document.createElement("div");c.textContent="📎 فایل";el.appendChild(c)}
+  else if(m.content?.trim()){const c=document.createElement("div");c.textContent=m.content;el.appendChild(c)}
 
   if(m.media_url){
-   const isImage=m.message_type==="image";
-   const isAudio=m.message_type==="audio";
-
-   const {data:fileData,error:fileError}=await db.storage
-    .from("chat-media")
-    .createSignedUrl(
-     m.media_url,
-     3600,
-     (!isImage&&!isAudio)?{download:true}:{}
-    );
-
+   const {data:fileData,error:fileError}=await db.storage.from("chat-media").createSignedUrl(m.media_url,3600);
    if(!fileError&&fileData?.signedUrl){
-    if(isImage){
-     const img=document.createElement("img");
-     img.src=fileData.signedUrl;
-     img.alt="تصویر ارسال‌شده";
-     img.loading="lazy";
-     el.appendChild(img);
-    }else if(isAudio){
+    if(isImage){const img=document.createElement("img");img.src=fileData.signedUrl;img.alt="تصویر ارسال‌شده";img.loading="lazy";el.appendChild(img)}
+    else if(isAudio){
      const audio=document.createElement("audio");
-     audio.controls=true;
-     audio.preload="none";
-     audio.src=fileData.signedUrl;
-     audio.style.width="min(280px,100%)";
-     el.appendChild(audio);
+     audio.controls=true;audio.preload="metadata";audio.setAttribute("playsinline","");
+     audio.setAttribute("controlsList","nodownload");audio.style.width="min(280px,100%)";
+     const note=document.createElement("div");note.textContent="در حال آماده‌سازی ویس...";note.style.cssText="font-size:11px;color:#a9bdd7;margin-top:6px";
+     el.appendChild(audio);el.appendChild(note);
+     try{
+      /* لینک امضاشده بدون پارامتر download دریافت می‌شود تا پاسخ صوتی باشد */
+      const response=await fetch(fileData.signedUrl,{method:"GET",cache:"no-store"});
+      if(!response.ok)throw new Error("دریافت فایل صوتی ناموفق بود ("+response.status+")");
+      const sourceBlob=await response.blob();if(!sourceBlob.size)throw new Error("فایل صوتی خالی است");
+      let type=sourceBlob.type||"";
+      if(!type.startsWith("audio/")){
+       if(path.endsWith(".m4a")||path.endsWith(".mp4"))type="audio/mp4";
+       else if(path.endsWith(".mp3"))type="audio/mpeg";
+       else if(path.endsWith(".wav"))type="audio/wav";
+       else if(path.endsWith(".ogg"))type="audio/ogg";
+       else type="audio/webm";
+      }
+      const playableBlob=new Blob([sourceBlob],{type});
+      const objectUrl=URL.createObjectURL(playableBlob);activeAudioUrls.add(objectUrl);
+      audio.src=objectUrl;audio.load();
+      audio.addEventListener("loadedmetadata",()=>{note.textContent="ویس آماده پخش است 🎙️"},{once:true});
+      audio.addEventListener("canplay",()=>{note.remove()},{once:true});
+      audio.addEventListener("error",()=>{
+       note.textContent="مرورگر نتوانست این فرمت صوتی را پخش کند. فایل از سرور دریافت شد.";
+       console.error("Audio element error",audio.error,m.media_url,type);
+      });
+     }catch(e){console.error("Audio fetch error:",e);note.textContent="خطا در دریافت ویس: "+e.message}
     }else{
-     const link=document.createElement("a");
-     link.href=fileData.signedUrl;
-     link.target="_blank";
-     link.rel="noopener noreferrer";
-     link.className="file-link";
-     link.textContent="📎 دریافت فایل";
-     el.appendChild(link);
+     const link=document.createElement("a");link.href=fileData.signedUrl;link.target="_blank";link.rel="noopener noreferrer";link.className="file-link";link.textContent="📎 دریافت فایل";el.appendChild(link);
     }
-   }else{
-    const errorText=document.createElement("div");
-    errorText.textContent="فایل در دسترس نیست.";
-    el.appendChild(errorText);
-   }
+   }else{const t=document.createElement("div");t.textContent="فایل در دسترس نیست.";el.appendChild(t)}
   }
-
-  const time=document.createElement("time");
-  time.textContent=new Date(m.created_at).toLocaleString("fa-IR");
-  el.appendChild(time);
-  fragment.appendChild(el);
+  const time=document.createElement("time");time.textContent=new Date(m.created_at).toLocaleString("fa-IR");el.appendChild(time);fragment.appendChild(el);
  }
-
- box.replaceChildren(fragment);
- box.dataset.signature=signature;
-
+ /* آزادسازی آدرس‌های صوتی قبلی برای جلوگیری از مصرف حافظه */
+ for(const url of activeAudioUrls){URL.revokeObjectURL(url)}
+ activeAudioUrls.clear();
+ box.replaceChildren(fragment);box.dataset.signature=signature;
+ /* پس از ساخت DOM، آدرس‌های صوتی را دوباره از عناصر جاری ثبت می‌کنیم */
+ box.querySelectorAll("audio").forEach(audio=>{if(audio.src.startsWith("blob:"))activeAudioUrls.add(audio.src)});
  if(wasAtBottom)box.scrollTop=box.scrollHeight;
 }
 
-/* آپلود فایل */
 async function uploadFile(file){
  if(!currentUser)throw new Error("ابتدا وارد حساب شو.");
  if(file.size>10*1024*1024)throw new Error("حجم فایل نباید بیشتر از ۱۰ مگابایت باشد.");
-
- const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
- const path=currentUser.id+"/"+crypto.randomUUID()+"_"+safeName;
-
- const {error}=await db.storage.from("chat-media").upload(path,file,{
-  cacheControl:"3600",
-  upsert:false,
-  contentType:file.type||"application/octet-stream"
- });
-
- if(error)throw error;
- return path;
+ const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_"),path=currentUser.id+"/"+crypto.randomUUID()+"_"+safeName;
+ const {error}=await db.storage.from("chat-media").upload(path,file,{cacheControl:"3600",upsert:false,contentType:file.type||"application/octet-stream"});
+ if(error)throw error;return path;
 }
-
-/* شروع ضبط ویس */
 async function startVoiceRecording(e){
- if(e)e.preventDefault();
- if(voiceHoldActive||voiceStarting||mediaRecorder)return;
- if(!currentUser||!selectedUser){
-  status("ابتدا یک کاربر انتخاب کن.");
-  return;
- }
- if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
-  status("مرورگر از ضبط صدا پشتیبانی نمی‌کند.");
-  return;
- }
-
- voiceHoldActive=true;
- voiceStarting=true;
- recordedAudioFile=null;
- $("fileInput").value="";
- $("voiceBtn").classList.add("recording");
- $("voiceBtn").textContent="🔴";
- $("sendBtn").disabled=true;
- $("fileInput").disabled=true;
- $("messageInput").disabled=true;
+ if(e)e.preventDefault();if(voiceHoldActive||voiceStarting||mediaRecorder)return;
+ if(!currentUser||!selectedUser){status("ابتدا یک کاربر انتخاب کن.");return}
+ if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){status("مرورگر از ضبط صدا پشتیبانی نمی‌کند.");return}
+ voiceHoldActive=true;voiceStarting=true;recordedAudioFile=null;$("fileInput").value="";
+ $("voiceBtn").classList.add("recording");$("voiceBtn").textContent="🔴";
+ $("sendBtn").disabled=true;$("fileInput").disabled=true;$("messageInput").disabled=true;
  status("در حال آماده‌سازی میکروفون... دکمه را نگه دار.");
-
  try{
-  microphoneStream=await navigator.mediaDevices.getUserMedia({audio:true});
-
-  /* اگر کاربر قبل از آماده‌شدن میکروفون دکمه را رها کرده باشد */
-  if(!voiceHoldActive){
-   microphoneStream.getTracks().forEach(track=>track.stop());
-   microphoneStream=null;
-   voiceStarting=false;
-   resetVoiceButton();
-   return;
-  }
-
+  microphoneStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  if(!voiceHoldActive){microphoneStream.getTracks().forEach(t=>t.stop());microphoneStream=null;voiceStarting=false;resetVoiceButton();return}
   let mimeType="";
-  const mimeOptions=[
-   "audio/webm;codecs=opus",
-   "audio/webm",
-   "audio/mp4"
-  ];
-
-  for(const type of mimeOptions){
-   if(MediaRecorder.isTypeSupported(type)){
-    mimeType=type;
-    break;
-   }
-  }
-
-  mediaRecorder=mimeType
-   ?new MediaRecorder(microphoneStream,{mimeType})
-   :new MediaRecorder(microphoneStream);
-
+  for(const type of ["audio/webm;codecs=opus","audio/mp4","audio/webm"]){if(MediaRecorder.isTypeSupported(type)){mimeType=type;break}}
+  mediaRecorder=mimeType?new MediaRecorder(microphoneStream,{mimeType}):new MediaRecorder(microphoneStream);
   audioChunks=[];
-
-  mediaRecorder.ondataavailable=event=>{
-   if(event.data&&event.data.size>0){
-    audioChunks.push(event.data);
-   }
-  };
-
+  mediaRecorder.ondataavailable=e=>{if(e.data&&e.data.size)audioChunks.push(e.data)};
   mediaRecorder.onstop=()=>{
    const actualType=mediaRecorder?.mimeType||mimeType||"audio/webm";
    const blob=new Blob(audioChunks,{type:actualType});
-
-   if(blob.size>10*1024*1024){
-    recordedAudioFile=null;
-    status("حجم ویس بیشتر از ۱۰ مگابایت است. کوتاه‌تر ضبط کن.");
-   }else if(blob.size===0){
-    recordedAudioFile=null;
-    status("صدایی ضبط نشد. دوباره امتحان کن.");
-   }else{
-    const extension=actualType.includes("mp4")?"m4a":"webm";
-    recordedAudioFile=new File(
-     [blob],
-     "voice_"+Date.now()+"."+extension,
-     {type:actualType}
-    );
+   if(blob.size>10*1024*1024){recordedAudioFile=null;status("حجم ویس بیشتر از ۱۰ مگابایت است. کوتاه‌تر ضبط کن.")}
+   else if(!blob.size){recordedAudioFile=null;status("صدایی ضبط نشد. دوباره امتحان کن.")}
+   else{
+    const ext=actualType.includes("mp4")?"m4a":"webm";
+    recordedAudioFile=new File([blob],"voice_"+Date.now()+"."+ext,{type:actualType});
     status("ضبط ویس تمام شد 🎙️ حالا روی ارسال بزن.");
    }
-
-   audioChunks=[];
-   if(microphoneStream){
-    microphoneStream.getTracks().forEach(track=>track.stop());
-    microphoneStream=null;
-   }
-
-   mediaRecorder=null;
-   resetVoiceButton();
+   audioChunks=[];if(microphoneStream){microphoneStream.getTracks().forEach(t=>t.stop());microphoneStream=null}
+   mediaRecorder=null;resetVoiceButton();
   };
-
-  mediaRecorder.start();
-  voiceStarting=false;
-  status("🔴 در حال ضبط... برای پایان، دکمه را رها کن.");
-
+  mediaRecorder.start(250);voiceStarting=false;status("🔴 در حال ضبط... برای پایان، دکمه را رها کن.");
  }catch(error){
-  console.error(error);
-  voiceHoldActive=false;
-  voiceStarting=false;
-
-  if(microphoneStream){
-   microphoneStream.getTracks().forEach(track=>track.stop());
-   microphoneStream=null;
-  }
-
-  mediaRecorder=null;
-  resetVoiceButton();
-
-  if(error.name==="NotAllowedError"){
-   status("اجازه استفاده از میکروفون داده نشد. مجوز میکروفون مرورگر را فعال کن.");
-  }else{
-   status("خطا در ضبط صدا: "+error.message);
-  }
+  console.error(error);voiceHoldActive=false;voiceStarting=false;
+  if(microphoneStream){microphoneStream.getTracks().forEach(t=>t.stop());microphoneStream=null}
+  mediaRecorder=null;resetVoiceButton();
+  status(error.name==="NotAllowedError"?"اجازه استفاده از میکروفون داده نشد. مجوز میکروفون مرورگر را فعال کن.":"خطا در ضبط صدا: "+error.message);
  }
 }
-
-/* توقف ضبط با رهاکردن دکمه */
 function stopVoiceRecording(e){
- if(e)e.preventDefault();
- voiceHoldActive=false;
-
- if(mediaRecorder&&mediaRecorder.state==="recording"){
-  status("در حال آماده‌سازی ویس...");
-  mediaRecorder.stop();
- }else if(!voiceStarting){
-  resetVoiceButton();
- }
+ if(e)e.preventDefault();voiceHoldActive=false;
+ if(mediaRecorder&&mediaRecorder.state==="recording"){status("در حال آماده‌سازی ویس...");mediaRecorder.stop()}
+ else if(!voiceStarting)resetVoiceButton();
 }
-
 function resetVoiceButton(){
- $("voiceBtn").classList.remove("recording");
- $("voiceBtn").textContent="🎙️";
- $("voiceBtn").disabled=!selectedUser;
- $("sendBtn").disabled=!selectedUser;
- $("fileInput").disabled=!selectedUser;
- $("messageInput").disabled=!selectedUser;
+ $("voiceBtn").classList.remove("recording");$("voiceBtn").textContent="🎙️";
+ $("voiceBtn").disabled=!selectedUser;$("sendBtn").disabled=!selectedUser;
+ $("fileInput").disabled=!selectedUser;$("messageInput").disabled=!selectedUser;
 }
-
-/* کنترل نگه‌داشتن و رهاکردن دکمه میکروفون */
 $("voiceBtn").addEventListener("pointerdown",async e=>{
  if(e.button!==undefined&&e.button!==0)return;
  try{$("voiceBtn").setPointerCapture(e.pointerId)}catch(_){}
  await startVoiceRecording(e);
 });
-
 $("voiceBtn").addEventListener("pointerup",stopVoiceRecording);
 $("voiceBtn").addEventListener("pointercancel",stopVoiceRecording);
 $("voiceBtn").addEventListener("contextmenu",e=>e.preventDefault());
 
-/* ارسال پیام متنی، فایل یا ویس */
 async function sendMessage(){
- if(sendingMessage)return;
- if(!selectedUser||!currentUser)return;
-
- if(mediaRecorder&&mediaRecorder.state==="recording"){
-  status("ابتدا ضبط ویس را تمام کن.");
-  return;
- }
-
- const content=$("messageInput").value.trim();
- const selectedFile=$("fileInput").files[0];
- const file=selectedFile||recordedAudioFile;
- const isRecordedAudio=!selectedFile&&!!recordedAudioFile;
-
- if(!content&&!file){
-  status("متن پیام، فایل یا ویس انتخاب کن.");
-  return;
- }
-
- sendingMessage=true;
- $("sendBtn").disabled=true;
- $("fileInput").disabled=true;
- $("messageInput").disabled=true;
- $("voiceBtn").disabled=true;
-
+ if(sendingMessage)return;if(!selectedUser||!currentUser)return;
+ if(mediaRecorder&&mediaRecorder.state==="recording"){status("ابتدا ضبط ویس را تمام کن.");return}
+ const content=$("messageInput").value.trim(),selectedFile=$("fileInput").files[0];
+ const file=selectedFile||recordedAudioFile,isRecordedAudio=!selectedFile&&!!recordedAudioFile;
+ if(!content&&!file){status("متن پیام، فایل یا ویس انتخاب کن.");return}
+ sendingMessage=true;$("sendBtn").disabled=true;$("fileInput").disabled=true;$("messageInput").disabled=true;$("voiceBtn").disabled=true;
  let uploadedFilePath=null;
-
  try{
-  let mediaUrl=null;
-  let messageType="text";
-
+  let mediaUrl=null,messageType="text";
   if(file){
    status(isRecordedAudio?"در حال آپلود ویس...":"در حال آپلود فایل...");
-   mediaUrl=await uploadFile(file);
-   uploadedFilePath=mediaUrl;
-
-   if(isRecordedAudio){
-    messageType="audio";
-   }else{
-    messageType=file.type.startsWith("image/")?"image":
-     file.type.startsWith("audio/")?"audio":"file";
-   }
+   mediaUrl=await uploadFile(file);uploadedFilePath=mediaUrl;
+   if(isRecordedAudio)messageType="audio";
+   else messageType=file.type.startsWith("image/")?"image":file.type.startsWith("audio/")?"audio":"file";
   }
-
-  const finalContent=content||
-   (messageType==="audio"?"🎙️ پیام صوتی":
-    file?"📎 فایل":"");
-
+  const finalContent=content||(messageType==="audio"?"🎙️ پیام صوتی":file?"📎 فایل":"");
   status("در حال ارسال پیام...");
-
   const {data:message,error}=await db.from("messages").insert({
-   sender_id:currentUser.id,
-   receiver_id:selectedUser.id,
-   content:finalContent,
-   message_type:messageType,
-   media_url:mediaUrl
+   sender_id:currentUser.id,receiver_id:selectedUser.id,content:finalContent,message_type:messageType,media_url:mediaUrl
   }).select("id").single();
-
-  if(error)throw error;
-
-  uploadedFilePath=null;
-
-  $("messageInput").value="";
-  $("fileInput").value="";
-  recordedAudioFile=null;
-  $("messages").dataset.signature="";
-
+  if(error)throw error;uploadedFilePath=null;
+  $("messageInput").value="";$("fileInput").value="";recordedAudioFile=null;$("messages").dataset.signature="";
   await loadMessages();
-
-  try{
-   const {error:pushError}=await db.functions.invoke("send-push",{
-    body:{message_id:message.id}
-   });
-   if(pushError)console.error("Push error:",pushError);
-  }catch(pushError){
-   console.error("Push error:",pushError);
-  }
-
+  try{const {error:pushError}=await db.functions.invoke("send-push",{body:{message_id:message.id}});if(pushError)console.error("Push error:",pushError)}
+  catch(pushError){console.error("Push error:",pushError)}
   status("پیام با موفقیت ارسال شد. ✅");
-
  }catch(error){
   console.error(error);
-
-  if(uploadedFilePath){
-   try{
-    await db.storage.from("chat-media").remove([uploadedFilePath]);
-   }catch(cleanupError){
-    console.error("File cleanup error:",cleanupError);
-   }
-  }
-
+  if(uploadedFilePath){try{await db.storage.from("chat-media").remove([uploadedFilePath])}catch(cleanupError){console.error("File cleanup error:",cleanupError)}}
   status("خطا در ارسال: "+error.message);
-
  }finally{
-  sendingMessage=false;
-  $("sendBtn").disabled=!selectedUser;
-  $("fileInput").disabled=!selectedUser;
-  $("messageInput").disabled=!selectedUser;
-  $("voiceBtn").disabled=!selectedUser;
+  sendingMessage=false;$("sendBtn").disabled=!selectedUser;$("fileInput").disabled=!selectedUser;$("messageInput").disabled=!selectedUser;$("voiceBtn").disabled=!selectedUser;
  }
 }
-
-/* شروع برنامه */
 async function startApp(user){
  try{
-  currentUser=user;
-  await ensureProfile(user);
-  showApp();
-  await loadUsers();
-
+  currentUser=user;await ensureProfile(user);showApp();await loadUsers();
   if(refreshTimer)clearInterval(refreshTimer);
-
-  refreshTimer=setInterval(()=>{
-   loadUsers();
-   if(selectedUser)loadMessages();
-  },5000);
-
+  refreshTimer=setInterval(()=>{loadUsers();if(selectedUser)loadMessages()},5000);
   try{
-   const registration=await registerServiceWorker();
-   const subscription=await registration.pushManager.getSubscription();
-
-   if(subscription&&Notification.permission==="granted"){
-    await savePushSubscription(subscription);
-    $("notifyBtn").textContent="🔔 اعلان فعال است";
-    $("notifyBtn").style.background="#167b55";
-   }
-  }catch(error){
-   console.log("Push setup:",error.message);
-  }
- }catch(error){
-  console.error(error);
-  currentUser=null;
-  showAuthScreen("authForm");
-  status("خطا در آماده‌سازی حساب: "+error.message);
-  throw error;
- }
+   const registration=await registerServiceWorker(),subscription=await registration.pushManager.getSubscription();
+   if(subscription&&Notification.permission==="granted"){await savePushSubscription(subscription);$("notifyBtn").textContent="🔔 اعلان فعال است";$("notifyBtn").style.background="#167b55"}
+  }catch(error){console.log("Push setup:",error.message)}
+ }catch(error){console.error(error);currentUser=null;showAuthScreen("authForm");status("خطا در آماده‌سازی حساب: "+error.message);throw error}
 }
-
-/* ثبت‌نام */
 $("signup").onclick=async()=>{
- const username=$("username").value.trim();
- const email=$("email").value.trim();
- const password=$("password").value;
-
- if(!username||username.length>30||!email||password.length<6){
-  status("نام کاربری، ایمیل و رمز حداقل ۶ حرف را وارد کن.");
-  return;
- }
-
- $("signup").disabled=true;
- status("در حال ثبت‌نام...");
-
+ const username=$("username").value.trim(),email=$("email").value.trim(),password=$("password").value;
+ if(!username||username.length>30||!email||password.length<6){status("نام کاربری، ایمیل و رمز حداقل ۶ حرف را وارد کن.");return}
+ $("signup").disabled=true;status("در حال ثبت‌نام...");
  try{
-  const {data,error}=await db.auth.signUp({
-   email,
-   password,
-   options:{
-    data:{username},
-    emailRedirectTo:SITE_URL
-   }
-  });
-
+  const {data,error}=await db.auth.signUp({email,password,options:{data:{username},emailRedirectTo:SITE_URL}});
   if(error)throw error;
-
-  if(!data.session){
-   status("ثبت‌نام با موفقیت انجام شد! 🎉 لطفاً ایمیلت و پوشه هرزنامه (Spam) را بررسی کن و روی لینک تأیید حساب کلیک کن.");
-   return;
-  }
-
+  if(!data.session){status("ثبت‌نام با موفقیت انجام شد! 🎉 لطفاً ایمیلت و پوشه هرزنامه (Spam) را بررسی کن و روی لینک تأیید حساب کلیک کن.");return}
   await startApp(data.user);
- }catch(error){
-  console.error(error);
-  status("خطا در ثبت‌نام: "+error.message);
- }finally{
-  $("signup").disabled=false;
- }
+ }catch(error){console.error(error);status("خطا در ثبت‌نام: "+error.message)}
+ finally{$("signup").disabled=false}
 };
-
-/* ورود */
 $("login").onclick=async()=>{
- if(isPasswordRecovery){
-  status("ابتدا از صفحه بازیابی خارج شو.");
-  return;
- }
-
- const email=$("email").value.trim();
- const password=$("password").value;
-
- if(!email||!password){
-  status("ایمیل و رمز عبور را وارد کن.");
-  return;
- }
-
- $("login").disabled=true;
- status("در حال ورود...");
-
- try{
-  const {data,error}=await db.auth.signInWithPassword({email,password});
-  if(error)throw error;
-  await startApp(data.user);
- }catch(error){
-  console.error(error);
-  status("خطا در ورود: "+error.message);
- }finally{
-  $("login").disabled=false;
- }
+ if(isPasswordRecovery){status("ابتدا از صفحه بازیابی خارج شو.");return}
+ const email=$("email").value.trim(),password=$("password").value;
+ if(!email||!password){status("ایمیل و رمز عبور را وارد کن.");return}
+ $("login").disabled=true;status("در حال ورود...");
+ try{const {data,error}=await db.auth.signInWithPassword({email,password});if(error)throw error;await startApp(data.user)}
+ catch(error){console.error(error);status("خطا در ورود: "+error.message)}
+ finally{$("login").disabled=false}
 };
-
 $("sendBtn").onclick=sendMessage;
-
-$("messageInput").addEventListener("keydown",e=>{
- if(e.key==="Enter")sendMessage();
-});
-
+$("messageInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendMessage()});
 $("fileInput").addEventListener("change",()=>{
- const file=$("fileInput").files[0];
- if(file){
-  recordedAudioFile=null;
-
-  if(file.size>10*1024*1024){
-   status("حجم فایل نباید بیشتر از ۱۰ مگابایت باشد.");
-   $("fileInput").value="";
-   return;
-  }
-
+ const file=$("fileInput").files[0];if(file){recordedAudioFile=null;
+  if(file.size>10*1024*1024){status("حجم فایل نباید بیشتر از ۱۰ مگابایت باشد.");$("fileInput").value="";return}
   status("فایل انتخاب شد؛ حالا روی ارسال بزن.");
  }
 });
-
-/* خروج */
 $("logout").onclick=async()=>{
- if(refreshTimer)clearInterval(refreshTimer);
- refreshTimer=null;
-
- if(mediaRecorder&&mediaRecorder.state==="recording"){
-  try{mediaRecorder.stop()}catch(_){}
- }
- voiceHoldActive=false;
- recordedAudioFile=null;
-
- if(microphoneStream){
-  microphoneStream.getTracks().forEach(track=>track.stop());
-  microphoneStream=null;
- }
-
- try{
-  const {error}=await db.auth.signOut();
-  if(error)throw error;
- }catch(error){
-  console.error(error);
-  status("خطا در خروج: "+error.message);
-  return;
- }
-
- currentUser=null;
- selectedUser=null;
- $("messages").innerHTML="";
- $("messages").dataset.signature="";
- $("users").innerHTML="";
- $("messageInput").disabled=true;
- $("sendBtn").disabled=true;
- $("fileInput").disabled=true;
- $("voiceBtn").disabled=true;
- $("notifyBtn").textContent="🔔 فعال‌سازی اعلان";
- $("notifyBtn").style.background="#344b6b";
-
- showAuthScreen("authForm");
- status("از حساب خارج شدی.");
+ if(refreshTimer)clearInterval(refreshTimer);refreshTimer=null;
+ if(mediaRecorder&&mediaRecorder.state==="recording"){try{mediaRecorder.stop()}catch(_){}}
+ voiceHoldActive=false;recordedAudioFile=null;
+ if(microphoneStream){microphoneStream.getTracks().forEach(t=>t.stop());microphoneStream=null}
+ try{const {error}=await db.auth.signOut();if(error)throw error}
+ catch(error){console.error(error);status("خطا در خروج: "+error.message);return}
+ currentUser=null;selectedUser=null;$("messages").innerHTML="";$("messages").dataset.signature="";
+ $("users").innerHTML="";$("messageInput").disabled=true;$("sendBtn").disabled=true;$("fileInput").disabled=true;$("voiceBtn").disabled=true;
+ $("notifyBtn").textContent="🔔 فعال‌سازی اعلان";$("notifyBtn").style.background="#344b6b";
+ showAuthScreen("authForm");status("از حساب خارج شدی.");
 };
-
-/* راه‌اندازی اولیه */
 (async()=>{
  try{
-  showAuthScreen("authForm");
-  status("برای ورود، ایمیل و رمز عبورت را وارد کن.");
-
+  showAuthScreen("authForm");status("برای ورود، ایمیل و رمز عبورت را وارد کن.");
   if(hasRecoveryMarker()){
-   const {data,error}=await db.auth.getSession();
-   if(error)throw error;
-
-   if(data.session){
-    showRecoveryForm();
-   }else{
-    status("در حال تأیید لینک بازیابی... اگر لینک منقضی شده، دوباره درخواست بده.");
-   }
+   const {data,error}=await db.auth.getSession();if(error)throw error;
+   if(data.session)showRecoveryForm();else status("در حال تأیید لینک بازیابی... اگر لینک منقضی شده، دوباره درخواست بده.");
    return;
   }
-
   if(hasEmailConfirmationMarker()){
-   const {data,error}=await db.auth.getSession();
-   if(error)throw error;
-
-   if(data.session){
-    showSuccessScreen(data.session.user);
-   }else{
-    status("در حال تأیید ایمیل...");
-   }
+   const {data,error}=await db.auth.getSession();if(error)throw error;
+   if(data.session)showSuccessScreen(data.session.user);else status("در حال تأیید ایمیل...");
   }
- }catch(error){
-  console.error(error);
-  showAuthScreen("authForm");
-  status("خطا در راه‌اندازی: "+error.message);
- }
+ }catch(error){console.error(error);showAuthScreen("authForm");status("خطا در راه‌اندازی: "+error.message)}
 })();
 </script>
 </body>
