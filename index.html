@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -21,10 +20,10 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 .auth button{width:100%;margin-top:10px}
 #appArea,#resetArea,#forgotArea,#successArea{display:none}
 .layout{display:grid;grid-template-columns:270px 1fr;min-height:540px}
-.sidebar{background:#14233a;padding:15px;border-left:1px solid #263954}
+.sidebar{background:#14233a;padding:15px;border-left:1px solid #263954;min-width:0}
 .sidebar h3{font-size:15px}
 #users{max-height:440px;overflow:auto}
-.user{padding:13px;margin:7px 0;background:#203653;border-radius:10px;cursor:pointer}
+.user{padding:13px;margin:7px 0;background:#203653;border-radius:10px;cursor:pointer;flex:0 0 auto}
 .user.active,.user:hover{background:#1769bd}
 .chat{display:flex;flex-direction:column;min-width:0}
 .chat-title{padding:16px;background:#172b49;font-weight:bold}
@@ -57,12 +56,51 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 .msg-actions button{font-size:10px;padding:7px 9px;border-radius:7px;background:#344b6b}
 .msg-actions .danger{background:#a83245}
 .msg-actions .edit{background:#2469a8}
+.msg-actions .reply{background:#176b70}
+.reply-quote{border-right:3px solid #65b5ff;background:#0d1b2e;padding:8px 10px;border-radius:8px;margin-bottom:8px;font-size:12px;color:#c9dcf4;cursor:pointer}
+.msg.mine .reply-quote{background:#10569a}
+.reply-quote strong{display:block;color:#8dc8ff;margin-bottom:4px}
+.reply-preview{display:none;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;background:#1a3150;border-top:1px solid #344a68}
+.reply-preview.show{display:flex}
+.reply-preview-text{min-width:0;font-size:12px;color:#d7e7fa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reply-preview-text strong{display:block;color:#75bcff;margin-bottom:3px}
+.reply-preview button{padding:6px 10px;background:#344b6b}
 #deleteAccount{background:#a83245;font-size:11px;padding:10px}
 @media(max-width:650px){
 .layout{grid-template-columns:1fr}
 .sidebar{border-left:0;border-bottom:1px solid #263954}
-#users{display:flex;gap:7px;overflow-x:auto;max-height:none}
-.user{min-width:120px}
+/* نوار کاربران: اسکرول افقی واقعی در موبایل */
+.sidebar{min-width:0;overflow:hidden}
+#users{
+ display:flex !important;
+ flex-direction:row !important;
+ flex-wrap:nowrap !important;
+ align-items:stretch;
+ gap:8px;
+ overflow-x:scroll !important;
+ overflow-y:hidden !important;
+ max-height:none !important;
+ width:100%;
+ min-width:0;
+ padding:6px 2px 14px;
+ direction:ltr;
+ -webkit-overflow-scrolling:touch;
+ touch-action:pan-x;
+ overscroll-behavior-x:contain;
+ scrollbar-width:auto;
+}
+#users .user{
+ direction:rtl;
+ text-align:right;
+ flex:0 0 120px !important;
+ width:120px;
+ min-width:120px;
+ max-width:120px;
+ margin:0;
+ white-space:nowrap;
+ overflow:hidden;
+ text-overflow:ellipsis;
+}
 .app{min-height:90vh}
 header{padding:13px}
 .send{gap:5px}
@@ -128,6 +166,10 @@ header{padding:13px}
   <main class="chat">
    <div class="chat-title" id="chatTitle">یک کاربر انتخاب کن</div>
    <div id="messages"></div>
+   <div id="replyPreview" class="reply-preview">
+    <div id="replyPreviewText" class="reply-preview-text"></div>
+    <button id="cancelReply" type="button" title="لغو پاسخ">✕</button>
+   </div>
    <div class="send">
     <label class="file-label" for="fileInput">📎 فایل</label>
     <input id="fileInput" type="file" accept="image/*,.pdf,.txt,.doc,.docx,.zip,audio/*" disabled>
@@ -150,7 +192,7 @@ const $=id=>document.getElementById(id);
 
 let currentUser=null,selectedUser=null,refreshTimer=null;
 let isPasswordRecovery=false,recoverySessionReady=false,recoveryEventSeen=false,recoveryProcessing=false;
-let confirmedUser=null,sendingMessage=false;
+let confirmedUser=null,sendingMessage=false,replyingTo=null;
 let mediaRecorder=null,microphoneStream=null,audioChunks=[],recordedAudioFile=null;
 let voiceHoldActive=false,voiceStarting=false;
 const activeAudioUrls=new Set();
@@ -312,7 +354,11 @@ async function ensureProfile(user){
 async function loadUsers(){
  const {data,error}=await db.from("profiles").select("id,username").neq("id",currentUser.id).order("username");
  if(error){status("خطا در دریافت کاربران: "+error.message);return}
- $("users").replaceChildren();
+
+ const usersBox=$("users");
+ const savedScroll=usersBox.scrollLeft;
+ usersBox.replaceChildren();
+
  (data||[]).forEach(user=>{
   const el=document.createElement("div");
   el.className="user"+(selectedUser?.id===user.id?" active":"");
@@ -326,8 +372,10 @@ async function loadUsers(){
    $("messages").dataset.signature="";
    await loadMessages();
   };
-  $("users").appendChild(el);
+  usersBox.appendChild(el);
  });
+
+ usersBox.scrollLeft=savedScroll;
 }
 
 /* حذف پیام فقط از نمای کاربر */
@@ -383,11 +431,44 @@ async function editMessage(message){
  }
 }
 
+/* نمایش و لغو حالت پاسخ */
+function getReplyText(message){
+ if(!message)return "پیام در دسترس نیست";
+ if(message.message_type==="audio")return "🎙️ پیام صوتی";
+ if(message.media_url&&message.message_type==="image")return "🖼️ تصویر";
+ if(message.media_url)return "📎 فایل";
+ return (message.content||"پیام").slice(0,180);
+}
+function setReplyTarget(message){
+ replyingTo=message;
+ const preview=$("replyPreview");
+ const sender=message.sender_id===currentUser.id?"پیام خودت":"پیام کاربر";
+ $("replyPreviewText").replaceChildren();
+ const strong=document.createElement("strong");
+ strong.textContent="پاسخ به "+sender;
+ const body=document.createElement("span");
+ body.textContent=getReplyText(message);
+ $("replyPreviewText").append(strong,body);
+ preview.classList.add("show");
+ $("messageInput").focus();
+}
+function cancelReply(){
+ replyingTo=null;
+ $("replyPreview").classList.remove("show");
+ $("replyPreviewText").textContent="";
+}
+$("cancelReply").onclick=cancelReply;
+
 /* ساخت دکمه‌های مدیریت پیام */
 function addMessageActions(el,message){
  const mine=message.sender_id===currentUser.id;
  const actions=document.createElement("div");
  actions.className="msg-actions";
+
+ const reply=document.createElement("button");
+ reply.className="reply";reply.textContent="↩️ پاسخ";
+ reply.onclick=()=>setReplyTarget(message);
+ actions.appendChild(reply);
 
  if(mine&&!message.media_url&&(message.message_type==="text"||!message.message_type)){
   const edit=document.createElement("button");
@@ -421,7 +502,7 @@ async function loadMessages(){
  const hiddenIds=new Set((hiddenRows||[]).map(x=>String(x.message_id)));
 
  const {data,error}=await db.from("messages")
-  .select("id,sender_id,receiver_id,content,created_at,message_type,media_url,edited_at")
+  .select("id,sender_id,receiver_id,content,created_at,message_type,media_url,edited_at,reply_to_id")
   .or(`and(sender_id.eq.${a},receiver_id.eq.${b}),and(sender_id.eq.${b},receiver_id.eq.${a})`)
   .order("created_at",{ascending:true}).limit(200);
 
@@ -429,11 +510,12 @@ async function loadMessages(){
 
  const messages=(data||[]).filter(m=>!hiddenIds.has(String(m.id)));
  const signature=b+":"+JSON.stringify(messages.map(m=>[
-  m.id,m.content,m.media_url,m.message_type,m.created_at,m.edited_at
+  m.id,m.content,m.media_url,m.message_type,m.created_at,m.edited_at,m.reply_to_id
  ]));
  if(box.dataset.signature===signature)return;
 
  const wasAtBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+ const messageById=new Map(messages.map(item=>[String(item.id),item]));
 
  for(const url of activeAudioUrls)URL.revokeObjectURL(url);
  activeAudioUrls.clear();
@@ -443,10 +525,27 @@ async function loadMessages(){
  for(const m of messages){
   const el=document.createElement("div");
   el.className="msg"+(m.sender_id===currentUser.id?" mine":"");
+  el.dataset.messageId=String(m.id);
   const path=(m.media_url||"").toLowerCase();
   const audioExt=/\.(webm|m4a|mp3|wav|ogg|aac|mp4)(\?|$)/i.test(path);
   const isAudio=m.message_type==="audio"||audioExt;
   const isImage=m.message_type==="image";
+
+  if(m.reply_to_id){
+   const original=messageById.get(String(m.reply_to_id));
+   const quote=document.createElement("div");
+   quote.className="reply-quote";
+   const quoteTitle=document.createElement("strong");
+   quoteTitle.textContent=original?(original.sender_id===currentUser.id?"پاسخ به پیام خودت":"در پاسخ به پیام"):"پیام پاسخ‌داده‌شده";
+   const quoteBody=document.createElement("span");
+   quoteBody.textContent=getReplyText(original);
+   quote.append(quoteTitle,quoteBody);
+   if(original)quote.onclick=()=>{
+    const target=[...box.children].find(node=>node.dataset.messageId===String(original.id));
+    if(target){target.scrollIntoView({behavior:"smooth",block:"center"});target.style.outline="2px solid #65b5ff";setTimeout(()=>target.style.outline="",1200)}
+   };
+   el.appendChild(quote);
+  }
 
   if(isAudio){
    const label=document.createElement("div");
@@ -693,12 +792,14 @@ async function sendMessage(){
 
   const {data:message,error}=await db.from("messages").insert({
    sender_id:currentUser.id,receiver_id:selectedUser.id,
-   content:finalContent,message_type:messageType,media_url:mediaUrl
+   content:finalContent,message_type:messageType,media_url:mediaUrl,
+   reply_to_id:replyingTo?.id||null
   }).select("id").single();
 
   if(error)throw error;
   uploadedFilePath=null;
   $("messageInput").value="";$("fileInput").value="";recordedAudioFile=null;
+  cancelReply();
   $("messages").dataset.signature="";
   await loadMessages();
 
