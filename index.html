@@ -60,24 +60,31 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 @media(max-width:650px){
 .layout{grid-template-columns:1fr}
 .sidebar{border-left:0;border-bottom:1px solid #263954}
+/* نوار کاربران: اسکرول افقی واقعی در موبایل */
+.sidebar{min-width:0;overflow:hidden}
 #users{
- display:flex;
- flex-direction:row;
- flex-wrap:nowrap;
+ display:flex !important;
+ flex-direction:row !important;
+ flex-wrap:nowrap !important;
+ align-items:stretch;
  gap:8px;
- overflow-x:auto;
- overflow-y:hidden;
- max-height:none;
+ overflow-x:scroll !important;
+ overflow-y:hidden !important;
+ max-height:none !important;
  width:100%;
- padding:5px 2px 12px;
- direction:rtl;
+ min-width:0;
+ padding:6px 2px 14px;
+ direction:ltr;
  -webkit-overflow-scrolling:touch;
  touch-action:pan-x;
- scrollbar-width:thin;
  overscroll-behavior-x:contain;
+ scrollbar-width:auto;
 }
-.user{
- flex:0 0 120px;
+#users .user{
+ direction:rtl;
+ text-align:right;
+ flex:0 0 120px !important;
+ width:120px;
  min-width:120px;
  max-width:120px;
  margin:0;
