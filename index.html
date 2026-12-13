@@ -72,27 +72,27 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 /* نوار کاربران: اسکرول افقی واقعی در موبایل */
 .sidebar{min-width:0;overflow:hidden}
 #users{
- display:flex !important;
- flex-direction:row !important;
- flex-wrap:nowrap !important;
- align-items:stretch;
- gap:8px;
- overflow-x:scroll !important;
- overflow-y:hidden !important;
- max-height:none !important;
- width:100%;
- min-width:0;
- padding:6px 2px 14px;
- direction:ltr;
- -webkit-overflow-scrolling:touch;
- touch-action:pan-x;
- overscroll-behavior-x:contain;
- scrollbar-width:auto;
+  display:flex !important;
+  flex-direction:row !important;
+  flex-wrap:nowrap !important;
+  align-items:stretch;
+  gap:8px;
+  overflow-x:auto !important;
+  overflow-y:hidden !important;
+  width:100%;
+  min-width:0;
+  max-height:none !important;
+  padding:6px 2px 14px;
+  direction:rtl;
+  -webkit-overflow-scrolling:touch;
+  touch-action:pan-x;
+  scrollbar-width:thin;
 }
+
 #users .user{
- direction:ltr;
- text-align:right;
- flex:0 0 120px !important;
+  direction:rtl;
+  flex:0 0 auto;
+}
  width:120px;
  min-width:120px;
  max-width:120px;
