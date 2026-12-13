@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -21,10 +20,10 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 .auth button{width:100%;margin-top:10px}
 #appArea,#resetArea,#forgotArea,#successArea{display:none}
 .layout{display:grid;grid-template-columns:270px 1fr;min-height:540px}
-.sidebar{background:#14233a;padding:15px;border-left:1px solid #263954}
+.sidebar{background:#14233a;padding:15px;border-left:1px solid #263954;min-width:0}
 .sidebar h3{font-size:15px}
 #users{max-height:440px;overflow:auto}
-.user{padding:13px;margin:7px 0;background:#203653;border-radius:10px;cursor:pointer}
+.user{padding:13px;margin:7px 0;background:#203653;border-radius:10px;cursor:pointer;flex:0 0 auto}
 .user.active,.user:hover{background:#1769bd}
 .chat{display:flex;flex-direction:column;min-width:0}
 .chat-title{padding:16px;background:#172b49;font-weight:bold}
@@ -61,8 +60,38 @@ input{width:100%;padding:14px;margin:8px 0;border:1px solid #344a68;border-radiu
 @media(max-width:650px){
 .layout{grid-template-columns:1fr}
 .sidebar{border-left:0;border-bottom:1px solid #263954}
-#users{display:flex;gap:7px;overflow-x:auto;max-height:none}
-.user{min-width:120px}
+/* نوار کاربران: اسکرول افقی واقعی در موبایل */
+.sidebar{min-width:0;overflow:hidden}
+#users{
+ display:flex !important;
+ flex-direction:row !important;
+ flex-wrap:nowrap !important;
+ align-items:stretch;
+ gap:8px;
+ overflow-x:scroll !important;
+ overflow-y:hidden !important;
+ max-height:none !important;
+ width:100%;
+ min-width:0;
+ padding:6px 2px 14px;
+ direction:ltr;
+ -webkit-overflow-scrolling:touch;
+ touch-action:pan-x;
+ overscroll-behavior-x:contain;
+ scrollbar-width:auto;
+}
+#users .user{
+ direction:rtl;
+ text-align:right;
+ flex:0 0 120px !important;
+ width:120px;
+ min-width:120px;
+ max-width:120px;
+ margin:0;
+ white-space:nowrap;
+ overflow:hidden;
+ text-overflow:ellipsis;
+}
 .app{min-height:90vh}
 header{padding:13px}
 .send{gap:5px}
@@ -312,7 +341,11 @@ async function ensureProfile(user){
 async function loadUsers(){
  const {data,error}=await db.from("profiles").select("id,username").neq("id",currentUser.id).order("username");
  if(error){status("خطا در دریافت کاربران: "+error.message);return}
- $("users").replaceChildren();
+
+ const usersBox=$("users");
+ const savedScroll=usersBox.scrollLeft;
+ usersBox.replaceChildren();
+
  (data||[]).forEach(user=>{
   const el=document.createElement("div");
   el.className="user"+(selectedUser?.id===user.id?" active":"");
@@ -326,8 +359,10 @@ async function loadUsers(){
    $("messages").dataset.signature="";
    await loadMessages();
   };
-  $("users").appendChild(el);
+  usersBox.appendChild(el);
  });
+
+ usersBox.scrollLeft=savedScroll;
 }
 
 /* حذف پیام فقط از نمای کاربر */
